@@ -1,0 +1,633 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global Default Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && request.auth.token.email == 'kamalkarthikjadi@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, key) {
+      return !(key in data) || data[key] == null || data[key] is number;
+    }
+
+    function isBoundedStringList(listVal, maxLen) {
+      return listVal is list && listVal.size() <= maxLen && (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Pillar 2 - Anti-Update-Gap)
+    // =========================================================================
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'preferredMode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'phone', 'preferredMode', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && isOptionalString(data, 'phone', 32)
+        && data.preferredMode in ['OWNER', 'DRIVER']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLocationMap(loc) {
+      return loc == null || (
+        loc is map
+        && loc.keys().hasAll(['lat', 'lng', 'accuracy', 'timestamp', 'source'])
+        && loc.keys().hasOnly(['lat', 'lng', 'accuracy', 'speed', 'bearing', 'timestamp', 'source'])
+        && loc.lat is number && loc.lat >= -90 && loc.lat <= 90
+        && loc.lng is number && loc.lng >= -180 && loc.lng <= 180
+        && loc.accuracy is number && loc.accuracy >= 0 && loc.accuracy <= 100000
+        && isOptionalNumber(loc, 'speed')
+        && isOptionalNumber(loc, 'bearing')
+        && loc.timestamp is number
+        && loc.source in ['GPS_LIVE', 'SMS_RECEIVED', 'NETWORK_APPROX', 'STORED_OFFLINE', 'UNAVAILABLE']
+      );
+    }
+
+    function isValidHealthMap(h) {
+      return h == null || (
+        h is map
+        && h.keys().hasOnly(['batteryLevel', 'isCharging', 'gpsStatus', 'internetStatus', 'smsAvailable', 'lastHeartbeatAt'])
+        && isOptionalNumber(h, 'batteryLevel')
+        && (!('isCharging' in h) || h.isCharging == null || h.isCharging is bool)
+        && isOptionalString(h, 'gpsStatus', 40)
+        && isOptionalString(h, 'internetStatus', 40)
+        && (!('smsAvailable' in h) || h.smsAvailable == null || h.smsAvailable is bool)
+        && isOptionalNumber(h, 'lastHeartbeatAt')
+      );
+    }
+
+    function isValidAlertConfig(cfg) {
+      return cfg == null || (
+        cfg is map
+        && cfg.keys().hasOnly([
+          'radiusKm', 'thresholdsKm', 'arrivalRadiusMeters',
+          'pushEnabled', 'smsEnabled', 'arrivalAlerts', 'departureAlerts',
+          'proximityAlerts', 'sosAlerts', 'lowBatteryAlerts', 'connectionLossAlerts'
+        ])
+        && isOptionalNumber(cfg, 'radiusKm')
+        && (!('thresholdsKm' in cfg) || (cfg.thresholdsKm is list && cfg.thresholdsKm.size() <= 10 && (cfg.thresholdsKm.size() == 0 || cfg.thresholdsKm[0] is number)))
+        && isOptionalNumber(cfg, 'arrivalRadiusMeters')
+        && (!('pushEnabled' in cfg) || cfg.pushEnabled is bool)
+        && (!('smsEnabled' in cfg) || cfg.smsEnabled is bool)
+        && (!('arrivalAlerts' in cfg) || cfg.arrivalAlerts is bool)
+        && (!('departureAlerts' in cfg) || cfg.departureAlerts is bool)
+        && (!('proximityAlerts' in cfg) || cfg.proximityAlerts is bool)
+        && (!('sosAlerts' in cfg) || cfg.sosAlerts is bool)
+        && (!('lowBatteryAlerts' in cfg) || cfg.lowBatteryAlerts is bool)
+        && (!('connectionLossAlerts' in cfg) || cfg.connectionLossAlerts is bool)
+      );
+    }
+
+    function isValidSchedule(sched) {
+      return sched == null || (
+        sched is map
+        && sched.keys().hasOnly(['enabled', 'startTime', 'endTime', 'timezone', 'days'])
+        && (!('enabled' in sched) || sched.enabled is bool)
+        && isOptionalString(sched, 'startTime', 10)
+        && isOptionalString(sched, 'endTime', 10)
+        && isOptionalString(sched, 'timezone', 60)
+        && (!('days' in sched) || isBoundedStringList(sched.days, 7))
+      );
+    }
+
+    function isValidVehicle(data) {
+      return data.keys().hasAll([
+          'ownerId', 'displayName', 'pairingStatus', 'trackingStatus',
+          'driverControlState', 'ownerMonitoringPaused', 'updateIntervalSec',
+          'smsIntervalMin', 'authorizedViewerUids', 'authorizedAdminUids',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'displayName', 'plateOrTag', 'driverId', 'driverName',
+          'driverPhone', 'ownerPhone', 'pairingStatus', 'trackingStatus',
+          'driverControlState', 'ownerMonitoringPaused', 'activeDestinationId',
+          'lastPairingCodeId', 'updateIntervalSec', 'smsIntervalMin',
+          'reconnectRequestedAt', 'currentLocation', 'health', 'alertConfig',
+          'schedule', 'authorizedViewerUids', 'authorizedAdminUids',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && isOptionalString(data, 'plateOrTag', 40)
+        && isOptionalString(data, 'driverId', 128)
+        && isOptionalString(data, 'driverName', 80)
+        && isOptionalString(data, 'driverPhone', 32)
+        && isOptionalString(data, 'ownerPhone', 32)
+        && data.pairingStatus in ['UNPAIRED', 'PAIRED', 'REVOKED']
+        && data.trackingStatus in ['LIVE', 'PAUSED', 'STOPPED', 'DISABLED']
+        && data.driverControlState in ['ACTIVE', 'PAUSED', 'STOPPED', 'REVOKED']
+        && data.ownerMonitoringPaused is bool
+        && isOptionalString(data, 'activeDestinationId', 128)
+        && isOptionalString(data, 'lastPairingCodeId', 64)
+        && data.updateIntervalSec is number && data.updateIntervalSec >= 5 && data.updateIntervalSec <= 3600
+        && data.smsIntervalMin is number && data.smsIntervalMin >= 1 && data.smsIntervalMin <= 120
+        && isOptionalNumber(data, 'reconnectRequestedAt')
+        && (!('currentLocation' in data) || isValidLocationMap(data.currentLocation))
+        && (!('health' in data) || isValidHealthMap(data.health))
+        && (!('alertConfig' in data) || isValidAlertConfig(data.alertConfig))
+        && (!('schedule' in data) || isValidSchedule(data.schedule))
+        && isBoundedStringList(data.authorizedViewerUids, 20)
+        && isBoundedStringList(data.authorizedAdminUids, 10)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPairingCode(data) {
+      return data.keys().hasAll([
+          'code', 'vehicleId', 'vehicleName', 'ownerId', 'ownerName',
+          'expiresAt', 'used', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'vehicleId', 'vehicleName', 'ownerId', 'ownerName',
+          'ownerPhone', 'expiresAt', 'used', 'usedByDriverId', 'createdAt', 'updatedAt'
+        ])
+        && data.code is string && data.code.size() >= 6 && data.code.size() <= 32 && data.code.matches('^[A-Z0-9\\-]+$')
+        && isValidId(data.vehicleId)
+        && data.vehicleName is string && data.vehicleName.size() >= 1 && data.vehicleName.size() <= 80
+        && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100
+        && isOptionalString(data, 'ownerPhone', 32)
+        && data.expiresAt is number
+        && data.used is bool
+        && isOptionalString(data, 'usedByDriverId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDestination(data, vehicleId) {
+      return data.keys().hasAll(['vehicleId', 'ownerId', 'name', 'lat', 'lng', 'alertRadiusKm', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['vehicleId', 'ownerId', 'name', 'address', 'lat', 'lng', 'alertRadiusKm', 'isActive', 'createdAt', 'updatedAt'])
+        && isValidId(data.vehicleId) && data.vehicleId == vehicleId
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && isOptionalString(data, 'address', 240)
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.alertRadiusKm is number && data.alertRadiusKm >= 0.1 && data.alertRadiusKm <= 500
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrip(data, vehicleId) {
+      return data.keys().hasAll([
+          'vehicleId', 'ownerId', 'vehicleName', 'startTime', 'status',
+          'distanceKm', 'durationSec', 'stopsCount', 'points', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'vehicleId', 'ownerId', 'driverId', 'driverName', 'vehicleName',
+          'startTime', 'endTime', 'status', 'distanceKm', 'durationSec',
+          'stopsCount', 'destinationName', 'communicationMethod', 'points',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.vehicleId) && data.vehicleId == vehicleId
+        && isValidId(data.ownerId)
+        && isOptionalString(data, 'driverId', 128)
+        && isOptionalString(data, 'driverName', 80)
+        && data.vehicleName is string && data.vehicleName.size() >= 1 && data.vehicleName.size() <= 80
+        && data.startTime is number
+        && isOptionalNumber(data, 'endTime')
+        && data.status in ['ACTIVE', 'COMPLETED']
+        && data.distanceKm is number && data.distanceKm >= 0 && data.distanceKm <= 100000
+        && data.durationSec is number && data.durationSec >= 0
+        && data.stopsCount is number && data.stopsCount >= 0
+        && isOptionalString(data, 'destinationName', 100)
+        && isOptionalString(data, 'communicationMethod', 40)
+        && data.points is list && data.points.size() <= 150 && (data.points.size() == 0 || data.points[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuthorizedUser(data, vehicleId) {
+      return data.keys().hasAll(['vehicleId', 'ownerId', 'inviteEmail', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['vehicleId', 'ownerId', 'inviteEmail', 'userId', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.vehicleId) && data.vehicleId == vehicleId
+        && isValidId(data.ownerId)
+        && data.inviteEmail is string && data.inviteEmail.size() >= 3 && data.inviteEmail.size() <= 200
+        && isOptionalString(data, 'userId', 128)
+        && isOptionalString(data, 'displayName', 100)
+        && data.role in ['ADMIN', 'VIEWER']
+        && data.status in ['INVITED', 'ACTIVE', 'REVOKED']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['ownerId', 'vehicleId', 'vehicleName', 'type', 'message', 'channel', 'deliveryStatus', 'read', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'vehicleId', 'vehicleName', 'destinationName', 'type', 'message', 'distanceKm', 'channel', 'deliveryStatus', 'read', 'createdAt'])
+        && isValidId(data.ownerId)
+        && isValidId(data.vehicleId)
+        && data.vehicleName is string && data.vehicleName.size() >= 1 && data.vehicleName.size() <= 80
+        && isOptionalString(data, 'destinationName', 100)
+        && data.type in ['PROXIMITY', 'ARRIVAL', 'DEPARTURE', 'SOS', 'LOW_BATTERY', 'CONNECTION_LOSS', 'PAIRING', 'SMS_IMPORT']
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 320
+        && isOptionalNumber(data, 'distanceKm')
+        && data.channel in ['PUSH', 'SMS', 'LOCAL']
+        && data.deliveryStatus in ['LOCAL_DISPLAYED', 'SUBMITTED', 'ACCEPTED', 'DELIVERED', 'FAILED', 'UNKNOWN']
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection: /users/{userId} (Pillar 6 - Strict PII Isolation)
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'preferredMode', 'email', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+    }
+
+    // =========================================================================
+    // Collection: /pairingCodes/{codeId} (No List Scraping, Exact Get Only)
+    // =========================================================================
+    match /pairingCodes/{codeId} {
+      allow list: if false;
+      allow get: if isVerified() && isValidId(codeId);
+      allow create: if isVerified() && isValidId(codeId)
+        && isValidPairingCode(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().used == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/vehicles/$(incoming().vehicleId))
+        && get(/databases/$(database)/documents/vehicles/$(incoming().vehicleId)).data.ownerId == request.auth.uid;
+      allow update: if isVerified() && isValidId(codeId)
+        && isValidPairingCode(incoming())
+        && incoming().code == existing().code
+        && incoming().vehicleId == existing().vehicleId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          // Action: Driver claims unused unexpired pairing code
+          || (
+            existing().used == false
+            && existing().expiresAt > request.time.toMillis()
+            && incoming().used == true
+            && incoming().usedByDriverId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['used', 'usedByDriverId', 'updatedAt'])
+          )
+          // Action: Owner invalidates pairing code
+          || (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['used', 'expiresAt', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(codeId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // =========================================================================
+    // Collection: /vehicles/{vehicleId} (Multi-Vehicle Master Resource)
+    // =========================================================================
+    match /vehicles/{vehicleId} {
+      function vehicleParent() {
+        return get(/databases/$(database)/documents/vehicles/$(vehicleId)).data;
+      }
+
+      function isVehicleOwner(vData) {
+        return isSignedIn() && vData.ownerId == request.auth.uid;
+      }
+
+      function isVehicleAdmin(vData) {
+        return isSignedIn() && (request.auth.uid in vData.authorizedAdminUids);
+      }
+
+      function isVehicleViewer(vData) {
+        return isSignedIn() && (request.auth.uid in vData.authorizedViewerUids);
+      }
+
+      function isVehicleDriver(vData) {
+        return isSignedIn() && vData.driverId == request.auth.uid && vData.pairingStatus == 'PAIRED';
+      }
+
+      allow get: if isSignedIn() && isValidId(vehicleId) && (
+        isVehicleOwner(existing()) || isVehicleDriver(existing()) || isVehicleAdmin(existing()) || isVehicleViewer(existing()) || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.ownerId == request.auth.uid
+        || resource.data.driverId == request.auth.uid
+        || request.auth.uid in resource.data.authorizedAdminUids
+        || request.auth.uid in resource.data.authorizedViewerUids
+      );
+
+      allow create: if isVerified() && isValidId(vehicleId)
+        && isValidVehicle(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified() && isValidId(vehicleId)
+        && isValidVehicle(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          // Action 1: Owner manages vehicle settings, controls, pairing, SMS coordinate import, or RBAC
+          || (
+            isVehicleOwner(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'plateOrTag', 'driverId', 'driverName', 'driverPhone',
+              'ownerPhone', 'pairingStatus', 'trackingStatus', 'driverControlState',
+              'ownerMonitoringPaused', 'activeDestinationId', 'lastPairingCodeId',
+              'updateIntervalSec', 'smsIntervalMin', 'reconnectRequestedAt',
+              'currentLocation', 'alertConfig', 'schedule',
+              'authorizedViewerUids', 'authorizedAdminUids', 'updatedAt'
+            ])
+          )
+          // Action 2: Authorized Admin updates vehicle operational fields
+          || (
+            isVehicleAdmin(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'plateOrTag', 'trackingStatus', 'ownerMonitoringPaused',
+              'activeDestinationId', 'reconnectRequestedAt', 'currentLocation',
+              'alertConfig', 'schedule', 'updatedAt'
+            ])
+          )
+          // Action 3: Paired Driver uploads live GPS telemetry, health, or updates driver consent state
+          || (
+            isVehicleDriver(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'currentLocation', 'health', 'driverControlState', 'trackingStatus', 'pairingStatus', 'updatedAt'
+            ])
+          )
+          // Action 4: Driver pairs device via atomic unused unexpired pairing code (Pillar 7 Atomicity)
+          || (
+            incoming().driverId == request.auth.uid
+            && incoming().pairingStatus == 'PAIRED'
+            && incoming().lastPairingCodeId is string
+            && isValidId(incoming().lastPairingCodeId)
+            && exists(/databases/$(database)/documents/pairingCodes/$(incoming().lastPairingCodeId))
+            && get(/databases/$(database)/documents/pairingCodes/$(incoming().lastPairingCodeId)).data.vehicleId == vehicleId
+            && get(/databases/$(database)/documents/pairingCodes/$(incoming().lastPairingCodeId)).data.used == false
+            && get(/databases/$(database)/documents/pairingCodes/$(incoming().lastPairingCodeId)).data.expiresAt > request.time.toMillis()
+            && getAfter(/databases/$(database)/documents/pairingCodes/$(incoming().lastPairingCodeId)).data.used == true
+            && getAfter(/databases/$(database)/documents/pairingCodes/$(incoming().lastPairingCodeId)).data.usedByDriverId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'driverId', 'driverName', 'driverPhone', 'pairingStatus',
+              'driverControlState', 'trackingStatus', 'lastPairingCodeId', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(vehicleId) && (isVehicleOwner(existing()) || isAdmin());
+
+      // =======================================================================
+      // Subcollection: /vehicles/{vehicleId}/destinations/{destinationId}
+      // STRICT ONE-WAY PRIVACY: Drivers are NEVER permitted to read or write.
+      // =======================================================================
+      match /destinations/{destinationId} {
+        allow get: if isSignedIn() && isValidId(vehicleId) && isValidId(destinationId)
+          && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+          && (
+            isVehicleOwner(vehicleParent())
+            || isVehicleAdmin(vehicleParent())
+            || isVehicleViewer(vehicleParent())
+            || isAdmin()
+          );
+
+        allow list: if isSignedIn() && isValidId(vehicleId)
+          && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+          && (
+            isVehicleOwner(vehicleParent())
+            || isVehicleAdmin(vehicleParent())
+            || isVehicleViewer(vehicleParent())
+            || isAdmin()
+          );
+
+        allow create: if isVerified() && isValidId(vehicleId) && isValidId(destinationId)
+          && isValidDestination(incoming(), vehicleId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+          && incoming().ownerId == vehicleParent().ownerId
+          && (isVehicleOwner(vehicleParent()) || isVehicleAdmin(vehicleParent()) || isAdmin());
+
+        allow update: if isVerified() && isValidId(vehicleId) && isValidId(destinationId)
+          && isValidDestination(incoming(), vehicleId)
+          && incoming().vehicleId == existing().vehicleId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+          && (
+            isAdmin()
+            || (
+              (isVehicleOwner(vehicleParent()) || isVehicleAdmin(vehicleParent()))
+              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'lat', 'lng', 'alertRadiusKm', 'isActive', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(vehicleId) && isValidId(destinationId)
+          && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+          && (isVehicleOwner(vehicleParent()) || isVehicleAdmin(vehicleParent()) || isAdmin());
+      }
+
+      // =======================================================================
+      // Subcollection: /vehicles/{vehicleId}/trips/{tripId}
+      // =======================================================================
+      match /trips/{tripId} {
+        allow get: if isSignedIn() && isValidId(vehicleId) && isValidId(tripId)
+          && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+          && (
+            isVehicleOwner(vehicleParent())
+            || isVehicleDriver(vehicleParent())
+            || isVehicleAdmin(vehicleParent())
+            || isVehicleViewer(vehicleParent())
+            || isAdmin()
+          );
+
+        allow list: if isSignedIn() && isValidId(vehicleId)
+          && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+          && (
+            isVehicleOwner(vehicleParent())
+            || isVehicleDriver(vehicleParent())
+            || isVehicleAdmin(vehicleParent())
+            || isVehicleViewer(vehicleParent())
+            || isAdmin()
+          );
+
+        allow create: if isVerified() && isValidId(vehicleId) && isValidId(tripId)
+          && isValidTrip(incoming(), vehicleId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+          && incoming().ownerId == vehicleParent().ownerId
+          && (isVehicleOwner(vehicleParent()) || isVehicleDriver(vehicleParent()) || isAdmin());
+
+        allow update: if isVerified() && isValidId(vehicleId) && isValidId(tripId)
+          && isValidTrip(incoming(), vehicleId)
+          && incoming().vehicleId == existing().vehicleId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+          && (
+            isAdmin()
+            // Action: Active trip update / completion (Terminal State Locking: cannot mutate COMPLETED)
+            || (
+              existing().status == 'ACTIVE'
+              && (isVehicleOwner(vehicleParent()) || isVehicleDriver(vehicleParent()))
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'endTime', 'status', 'distanceKm', 'durationSec', 'stopsCount',
+                'destinationName', 'communicationMethod', 'points', 'vehicleName', 'updatedAt'
+              ])
+            )
+            // Action: Owner renames vehicle across trip history
+            || (
+              isVehicleOwner(vehicleParent())
+              && incoming().diff(existing()).affectedKeys().hasOnly(['vehicleName', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(vehicleId) && isValidId(tripId)
+          && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+          && (isVehicleOwner(vehicleParent()) || isAdmin());
+      }
+
+      // =======================================================================
+      // Subcollection: /vehicles/{vehicleId}/authorizedUsers/{accessId}
+      // =======================================================================
+      match /authorizedUsers/{accessId} {
+        allow get: if isSignedIn() && isValidId(vehicleId) && isValidId(accessId)
+          && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+          && (
+            isVehicleOwner(vehicleParent())
+            || (isVerified() && existing().inviteEmail == request.auth.token.email)
+            || isAdmin()
+          );
+
+        allow list: if isSignedIn() && isValidId(vehicleId)
+          && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+          && (isVehicleOwner(vehicleParent()) || isAdmin());
+
+        allow create: if isVerified() && isValidId(vehicleId) && isValidId(accessId)
+          && isValidAuthorizedUser(incoming(), vehicleId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+          && incoming().ownerId == vehicleParent().ownerId
+          && (isVehicleOwner(vehicleParent()) || isAdmin());
+
+        allow update: if isVerified() && isValidId(vehicleId) && isValidId(accessId)
+          && isValidAuthorizedUser(incoming(), vehicleId)
+          && incoming().vehicleId == existing().vehicleId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+          && (
+            isAdmin()
+            || (
+              isVehicleOwner(vehicleParent())
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'userId', 'displayName', 'updatedAt'])
+            )
+            || (
+              existing().inviteEmail == request.auth.token.email
+              && existing().status == 'INVITED'
+              && incoming().status == 'ACTIVE'
+              && incoming().userId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'userId', 'displayName', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(vehicleId) && isValidId(accessId)
+          && exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+          && (isVehicleOwner(vehicleParent()) || isAdmin());
+      }
+    }
+
+    // =========================================================================
+    // Collection: /notifications/{notificationId}
+    // STRICT ONE-WAY PRIVACY: Drivers can ONLY create SOS/PAIRING alerts; never read/list.
+    // =========================================================================
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerified() && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/vehicles/$(incoming().vehicleId))
+        && (
+          // Owner logs owner-side delivery/geofence/SMS/health notification
+          (
+            incoming().ownerId == request.auth.uid
+            && get(/databases/$(database)/documents/vehicles/$(incoming().vehicleId)).data.ownerId == request.auth.uid
+          )
+          // Paired Driver sends SOS or Pairing confirmation to vehicle owner
+          || (
+            incoming().type in ['SOS', 'PAIRING']
+            && get(/databases/$(database)/documents/vehicles/$(incoming().vehicleId)).data.driverId == request.auth.uid
+            && get(/databases/$(database)/documents/vehicles/$(incoming().vehicleId)).data.ownerId == incoming().ownerId
+          )
+        );
+
+      allow update: if isVerified() && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().vehicleId == existing().vehicleId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'vehicleName', 'deliveryStatus'])
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(notificationId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+  }
+}

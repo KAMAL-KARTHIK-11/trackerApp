@@ -1,0 +1,2999 @@
+# PROJECT TITLE
+Smart Vehicle Tracker – Multi-Vehicle Live Tracking, Intelligent Location Monitoring, Offline Tracking and Automated Delivery Alerts
+
+# 1. ROLE AND PROJECT OBJECTIVE
+
+Act as a senior Android application developer, software architect, UI/UX designer, Firebase developer, backend engineer and mobile security specialist.
+
+Develop a complete, functional Android application named **Smart Vehicle Tracker**.
+
+The application must allow an authorized user to monitor multiple delivery vehicles through drivers' smartphones.
+
+The system must support:
+- Real-time GPS tracking.
+- Multiple vehicles with customizable names.
+- Separate Driver Mode and User Mode.
+- One-way location sharing.
+- Dynamic destinations.
+- Automatic distance and arrival alerts.
+- Push notifications and SMS notifications.
+- SMS-based location sharing when mobile internet is unavailable.
+- Approximate network-based positioning when GPS is unavailable.
+- Background tracking.
+- Offline location storage and synchronization.
+- Vehicle health monitoring.
+- Journey history and reports.
+- Emergency SOS.
+- Flexible tracking ON/OFF controls.
+
+The objective is to develop an actual working application, not just a UI prototype or demonstration.
+
+# 2. APPLICATION ARCHITECTURE
+
+Create one Android application with two operating modes.
+
+## A. Driver Mode
+
+Installed on each vehicle driver's smartphone.
+
+Responsibilities:
+- Collect GPS coordinates.
+- Share vehicle location with authorized users.
+- Upload location through Firebase when internet is available.
+- Send location through SMS when mobile internet is unavailable and SMS service is available.
+- Store location data locally when communication is unavailable.
+- Automatically synchronize stored data when connectivity returns.
+- Display tracking status and device health.
+- Support tracking schedules and manual ON/OFF controls.
+- Send emergency SOS alerts.
+
+## B. User Mode
+
+Installed on the owner's or authorized user's smartphone.
+
+Responsibilities:
+- Monitor multiple vehicles.
+- View vehicle locations on a map.
+- Add and manage vehicles.
+- Assign custom vehicle names.
+- Manage destinations.
+- Receive automatic push and SMS alerts.
+- Receive locally generated proximity alerts from incoming location SMS messages.
+- View journey history and reports.
+- Pause, resume or disable monitoring.
+- Manage authorized users and permissions.
+
+## IMPORTANT: ONE-WAY LOCATION SHARING
+
+Location sharing must be strictly one-way:
+
+**Driver → User**
+
+The driver must never receive the user's GPS location.
+
+The user's current location must never be uploaded to the vehicle tracking database or shared with drivers.
+
+# 3. MULTI-VEHICLE MANAGEMENT
+
+The application must support multiple vehicles from the beginning.
+
+Do not design the database or application around only one vehicle.
+
+Every vehicle must have:
+- Unique vehicle ID.
+- Custom vehicle name.
+- Assigned driver.
+- Paired driver device.
+- Registered contact information.
+- Current GPS coordinates.
+- Location accuracy.
+- Speed and direction.
+- Last update timestamp.
+- Battery status.
+- Internet status.
+- GPS status.
+- Communication method.
+- Active destination.
+- Saved destinations.
+- Alert radius.
+- Tracking schedule.
+- Tracking status.
+- Journey history.
+- Notification history.
+
+## Custom Vehicle Naming
+
+Allow the user to name vehicles however they want.
+
+Examples:
+- College Delivery
+- Home Vehicle
+- Office Van
+- Hyderabad Delivery
+- Vehicle 1
+- Kamal's Bike
+
+Provide options to:
+- Add a vehicle.
+- Rename a vehicle.
+- Edit vehicle details.
+- Delete a vehicle.
+- Disconnect a vehicle.
+- Reconnect a vehicle.
+- Pair another driver.
+- View individual vehicle information.
+
+Changing a vehicle's display name must not change its unique internal vehicle ID or break its pairing.
+
+## Vehicle Dashboard
+
+Display all paired vehicles in individual cards.
+
+Each card should display:
+- Custom vehicle name.
+- Driver name.
+- Current status.
+- Last known location.
+- Distance from active destination.
+- Battery percentage.
+- Last location update.
+- Communication method.
+
+Allow users to select one vehicle or view all vehicles together on the map.
+
+# 4. TRACKING ON/OFF AND PAUSE/RESUME CONTROLS
+
+This feature is essential.
+
+The application must give the owner complete control over when tracking is required.
+
+## Individual Vehicle Controls
+
+For every vehicle, provide:
+- Start Tracking.
+- Pause Tracking.
+- Resume Tracking.
+- Stop Tracking.
+- Disable Vehicle.
+- Enable Vehicle.
+
+These controls must operate independently.
+
+For example, if five vehicles are paired, the user must be able to pause one vehicle without interrupting the other four.
+
+## Master Controls
+
+Provide a master control on the User Dashboard:
+
+- PAUSE ALL VEHICLES.
+- RESUME ALL VEHICLES.
+- STOP ALL MONITORING.
+
+The master control must not permanently disconnect or delete vehicle pairings.
+
+## Driver Controls
+
+Driver Mode must provide:
+- Start Tracking.
+- Pause Tracking.
+- Resume Tracking.
+- Stop Tracking.
+- View tracking schedule.
+- View connection status.
+
+The driver must have clear visibility of whether location sharing is active.
+
+## User Monitoring Controls
+
+User Mode must independently provide:
+- Enable Monitoring.
+- Pause Monitoring.
+- Resume Monitoring.
+- Disable Notifications.
+- Enable Notifications.
+
+Pausing User Mode monitoring must not automatically stop the driver's GPS collection unless the owner explicitly chooses to pause the vehicle itself.
+
+## Behaviour When Tracking Is Paused
+
+When vehicle tracking is paused:
+- Stop GPS collection for tracking purposes.
+- Stop uploading new coordinates.
+- Stop sending automatic tracking SMS messages.
+- Do not generate new proximity alerts from new vehicle locations.
+- Preserve existing vehicle pairing.
+- Preserve destinations and settings.
+- Preserve historical journey records.
+- Display PAUSED status.
+
+When tracking resumes, restart location collection and sharing according to permissions and device restrictions.
+
+## Behaviour When Tracking Is Stopped
+
+Stop the active tracking session and its location-sharing service.
+
+Do not delete vehicle records or previous history.
+
+## Behaviour When Vehicle Is Disabled
+
+Disable tracking for that vehicle until manually enabled again.
+
+## Important
+
+Provide confirmation before stopping or disabling a vehicle.
+
+Never secretly track a driver. Tracking must be visible and consent-based.
+
+# 5. SECURE VEHICLE PAIRING
+
+Implement secure vehicle pairing.
+
+Process:
+
+1. User creates a vehicle entry.
+2. System generates a unique, secure pairing code.
+3. Driver installs the application.
+4. Driver selects Driver Mode.
+5. Driver enters the pairing code.
+6. Backend validates the code.
+7. Driver device is associated with the correct vehicle.
+8. Location sharing becomes available after required permissions are granted.
+
+Requirements:
+- Unique vehicle identifiers.
+- Secure pairing codes.
+- Pairing-code expiration.
+- Authentication.
+- Firebase database security rules.
+- Permission-based access.
+- Pairing revocation.
+- Re-pairing support.
+- Device management.
+
+Only an authorized paired driver can upload a vehicle's coordinates.
+
+Only authorized users can view that vehicle.
+
+Never hardcode permanent pairing codes.
+
+# 6. REAL-TIME GPS TRACKING
+
+Use Android's location services.
+
+Collect:
+- Latitude.
+- Longitude.
+- GPS accuracy.
+- Speed.
+- Bearing.
+- Timestamp.
+- Device battery level.
+- Location source.
+
+Suggested location update interval:
+- Moving vehicle: approximately every 30 seconds.
+- Stationary vehicle: use adaptive battery-conscious updates.
+- Allow the user to configure update intervals.
+
+Use Firebase Realtime Database for live location synchronization.
+
+User Mode must display:
+- Vehicle marker.
+- Destination marker.
+- Current distance.
+- Current speed, when available.
+- Last update time.
+- GPS accuracy.
+- Connection status.
+- Location source.
+
+Never display old coordinates as live.
+
+Display STALE when the last update is too old.
+
+# 7. DYNAMIC DESTINATION MANAGEMENT
+
+Do not hardcode any destination.
+
+Allow users to create multiple saved destinations for each vehicle.
+
+Examples:
+- College.
+- Home.
+- Office.
+- Warehouse.
+- Customer address.
+- Delivery location.
+
+Provide:
+- Search location.
+- Enter address manually.
+- Select a location on the map.
+- Optionally use the user's current location as a destination.
+- Save destination.
+- Rename destination.
+- Edit destination.
+- Delete destination.
+- Change active destination.
+
+Each vehicle must have its own active destination.
+
+Changing a destination must automatically update distance calculations and reset the previous destination's alert state.
+
+Destinations must remain saved after restarting the application.
+
+# 8. AUTOMATIC DISTANCE CALCULATION
+
+Use the Haversine formula to calculate the distance between the vehicle and its active destination.
+
+Default alert radius: 5 km.
+
+Provide configurable options:
+- 1 km.
+- 2 km.
+- 5 km.
+- 10 km.
+- Custom radius.
+
+The system must independently calculate distances for every vehicle.
+
+Avoid false alerts caused by inaccurate GPS readings.
+
+Use accuracy checks, hysteresis and cooldown periods.
+
+# 9. AUTOMATIC PROXIMITY AND ARRIVAL ALERTS
+
+Generate alerts when a vehicle:
+- Starts approaching its destination.
+- Enters the configured alert radius.
+- Reaches the destination.
+- Remains at the destination.
+- Leaves the destination.
+
+Example:
+
+"College Delivery is now within 5 km of College."
+
+Another example:
+
+"Office Van has arrived at its destination."
+
+Provide configurable alert preferences for each vehicle.
+
+Avoid repeated notifications for the same event.
+
+Reset alert states when the active destination changes.
+
+# 10. PUSH NOTIFICATIONS
+
+Use Firebase Cloud Messaging (FCM).
+
+Implement server-side proximity evaluation using Firebase Cloud Functions or an equivalent backend.
+
+Requirements:
+- Notify when the vehicle enters the configured radius.
+- Notify when it arrives.
+- Notify when it departs.
+- Include vehicle name.
+- Include destination name.
+- Include distance.
+- Include last update time.
+- Include event type.
+
+Notifications should work when the User app is:
+- Open.
+- Minimized.
+- In the background.
+- Terminated.
+
+Use the appropriate Android notification and background mechanisms.
+
+Do not rely only on an active Firebase listener inside the application.
+
+Do not claim that an FCM request was delivered to the phone merely because the server accepted it.
+
+# 11. SMS NOTIFICATIONS
+
+Provide SMS alerts in addition to push notifications.
+
+Use a configurable SMS gateway through a secure backend.
+
+SMS alerts must work independently of push-notification preferences.
+
+Example:
+
+"College Delivery is within 5 km of College. Last location update: 10:35 AM."
+
+Allow:
+- Enable SMS alerts.
+- Disable SMS alerts.
+- Configure registered phone numbers.
+- Configure alert types.
+- View SMS notification history.
+
+Keep SMS gateway credentials on the server.
+
+Never expose API secrets inside the APK.
+
+Record SMS status as:
+- Submitted.
+- Accepted by provider.
+- Delivered, when confirmed.
+- Failed.
+- Unknown.
+
+Do not claim delivery without confirmation.
+
+# 12. OFFLINE LOCATION TRACKING THROUGH SMS
+
+This is one of the most important features.
+
+When mobile internet is unavailable:
+
+1. Detect the internet connection failure.
+2. Continue collecting GPS coordinates when GPS is available.
+3. Send location through SMS to the registered user phone number if cellular SMS is available.
+4. The User application receives and validates the SMS.
+5. Extract the coordinates.
+6. Update the vehicle's latest available location.
+7. Calculate distance to the active destination.
+8. Generate a local Android notification if the vehicle enters the alert radius.
+
+Suggested SMS format:
+
+TRACK|VEHICLE_ID|LATITUDE|LONGITUDE|ACCURACY|SPEED|TIMESTAMP|MESSAGE_ID
+
+Requirements:
+- Configurable SMS frequency.
+- Default interval approximately five minutes.
+- SMS usage limits.
+- Duplicate-message detection.
+- Sender verification.
+- Vehicle ID validation.
+- Timestamp validation.
+- Secure message parsing.
+- Location accuracy checks.
+
+The User application must be able to calculate proximity locally from a received SMS, even when the user's phone has no internet connection.
+
+Do not depend on Firebase for this local offline proximity calculation.
+
+Important Android limitation:
+
+SMS reception and automatic SMS-reading permissions are restricted by Android and Google Play policies. Implement only legally and policy-compliant SMS handling. If automatic receiving is unavailable, provide a user-initiated SMS import or another compliant alternative. Clearly document this limitation.
+
+# 13. AUTOMATIC INTERNET/SMS SWITCHING
+
+Implement intelligent communication switching.
+
+Primary communication:
+Firebase over internet.
+
+Fallback:
+SMS location transmission.
+
+If internet becomes available again:
+- Switch back to Firebase.
+- Synchronize stored location history.
+- Avoid duplicate records.
+- Update communication status.
+- Restore normal push-notification processing.
+
+If neither internet nor SMS is available:
+- Store GPS records locally.
+- Synchronize them later.
+
+Do not continuously send unnecessary SMS messages.
+
+# 14. APPROXIMATE NETWORK LOCATION
+
+If GPS is unavailable or weak, use Android's permitted network location providers where available.
+
+Display the source clearly:
+- GPS Live.
+- SMS Received.
+- Network Approximate.
+- Stored Offline.
+- Stale.
+- Unavailable.
+
+Network-based location may be considerably less accurate than GPS.
+
+Never claim exact tower-level tracking or unrestricted access to mobile network tower information.
+
+If no location provider is available, show location unavailable.
+
+If a phone is switched off, do not claim that it can be live-tracked through the smartphone application alone.
+
+# 15. BACKGROUND TRACKING
+
+Tracking must continue when the driver:
+- Minimizes the application.
+- Locks the phone.
+- Switches to another application.
+
+Use an Android Foreground Service with a visible ongoing notification.
+
+Provide:
+- Start tracking.
+- Stop tracking.
+- Service status.
+- Permission management.
+- Recovery from temporary interruptions.
+
+Handle:
+- Battery saver.
+- GPS disabled.
+- Internet disabled.
+- Permission revocation.
+- App process termination.
+- Device reboot.
+- Low battery.
+
+Use WorkManager or suitable Android scheduling mechanisms for deferred tasks and synchronization.
+
+Follow Android foreground-service and background-location restrictions.
+
+# 16. TRACKING SCHEDULE
+
+Provide configurable tracking schedules.
+
+Default schedule:
+9:00 AM – 4:00 PM.
+
+Default timezone:
+Asia/Kolkata.
+
+Allow users to:
+- Change start time.
+- Change end time.
+- Select working days.
+- Enable or disable schedules.
+- Start tracking manually.
+- Stop tracking manually.
+
+Each vehicle must have its own schedule.
+
+If the phone is switched off during the scheduled start time, do not falsely show tracking as active. Resume only when the device and permissions allow.
+
+# 17. VEHICLE HEALTH MONITORING
+
+Display the following for every vehicle:
+
+- Battery percentage.
+- GPS status.
+- Internet status.
+- SMS availability, where detectable.
+- Last location update.
+- Tracking service status.
+- GPS accuracy.
+- Communication method.
+- Location freshness.
+
+Provide warnings for:
+- Low battery.
+- GPS disabled.
+- Internet unavailable.
+- Stale location.
+- Tracking service stopped.
+- Location permission denied.
+- Communication failure.
+
+Never show an unavailable status as healthy.
+
+# 18. MAP AND ROUTE DISPLAY
+
+Use Google Maps SDK or MapLibre with suitable map data.
+
+Provide:
+- Live vehicle markers.
+- Destination markers.
+- Multiple vehicle markers.
+- Vehicle selection.
+- Zoom and map controls.
+- Route display.
+- Distance display.
+- Estimated travel time, if supported.
+
+For offline maps, implement a solution that explicitly supports offline map data, such as MapLibre with appropriately licensed map tiles.
+
+Allow users to download selected map regions where licensing permits.
+
+Offline maps must support viewing the last received vehicle coordinates without internet.
+
+Do not promise offline road routing or traffic information unless actually implemented.
+
+# 19. ETA CALCULATION
+
+Provide estimated time of arrival when sufficient routing information is available.
+
+Use:
+- Current vehicle location.
+- Destination coordinates.
+- Road routing information.
+- Current speed where appropriate.
+- Traffic information when available.
+
+Display ETA as an estimate.
+
+If routing data is unavailable, show ETA unavailable rather than inventing a value.
+
+# 20. ARRIVAL AND DEPARTURE NOTIFICATIONS
+
+Provide separate arrival and departure alerts.
+
+Arrival:
+Notify when the vehicle reaches the configured destination area.
+
+Departure:
+Notify when the vehicle leaves the configured destination area.
+
+Support:
+- Configurable geofence radius.
+- Separate arrival and departure settings.
+- Duplicate-alert prevention.
+- Event timestamps.
+- Notification history.
+
+# 21. EMERGENCY SOS
+
+Provide an SOS button in Driver Mode.
+
+When activated:
+- Send an emergency notification to authorized users.
+- Include the latest available coordinates.
+- Include vehicle ID.
+- Include timestamp.
+- Include battery and communication status when available.
+- Use Firebase when internet is available.
+- Attempt SMS when appropriate and available.
+
+Provide accidental activation confirmation and cancellation.
+
+Do not automatically call emergency services.
+
+# 22. MULTIPLE AUTHORIZED USERS
+
+Allow the owner to invite other authorized users.
+
+Roles:
+- Owner.
+- Administrator.
+- Viewer.
+
+Features:
+- Invite user.
+- Assign vehicles.
+- Set permissions.
+- Revoke access.
+- Remove users.
+
+A Viewer should only access permitted vehicles.
+
+Ensure strict access separation between users and vehicles.
+
+# 23. TRIP HISTORY AND ANALYTICS
+
+Store:
+- Journey start time.
+- Journey end time.
+- Route coordinates.
+- Distance travelled.
+- Journey duration.
+- Stops.
+- Arrival time.
+- Departure time.
+- Active destination.
+- Communication method.
+- Alert history.
+
+Provide:
+- Daily reports.
+- Vehicle-wise reports.
+- Date-range filtering.
+- Route history.
+- Journey summaries.
+- Stop duration.
+- Arrival/departure records.
+- Export functionality.
+- History deletion.
+- Data-retention settings.
+
+# 24. NOTIFICATION MANAGEMENT
+
+Create a dedicated notification history screen.
+
+Display:
+- Vehicle name.
+- Alert type.
+- Destination.
+- Distance.
+- Date and time.
+- Notification channel.
+- Delivery status, where available.
+
+Allow users to configure:
+- Push alerts.
+- SMS alerts.
+- Arrival alerts.
+- Departure alerts.
+- Proximity alerts.
+- SOS alerts.
+- Low-battery alerts.
+- Connection-loss alerts.
+
+# 25. USER INTERFACE AND DESIGN
+
+Use Material Design 3.
+
+Design theme:
+- Navy blue.
+- White.
+- Green for active.
+- Red for stopped or disconnected.
+- Orange for warnings.
+
+Use:
+- Rounded cards.
+- Clear typography.
+- Accessible buttons.
+- Responsive layouts.
+- Consistent navigation.
+- Useful empty states.
+- Confirmation dialogs.
+
+## Required Screens
+
+1. Splash Screen.
+2. Welcome Screen.
+3. Login and Registration.
+4. Mode Selection.
+5. Vehicle Pairing.
+6. User Dashboard.
+7. Driver Dashboard.
+8. Multi-Vehicle Dashboard.
+9. Individual Vehicle Details.
+10. Live Tracking Map.
+11. Vehicle Management.
+12. Custom Vehicle Naming.
+13. Destination Management.
+14. Tracking Controls.
+15. Schedule Management.
+16. Trip History.
+17. Trip Reports.
+18. Notification History.
+19. User Management.
+20. Vehicle Health.
+21. SOS Screen.
+22. Permission Management.
+23. Settings.
+24. Help and About.
+
+## Driver Dashboard
+
+Display:
+- Vehicle name.
+- Driver information.
+- Tracking status.
+- Start/Pause/Resume/Stop buttons.
+- GPS status.
+- Internet status.
+- SMS status.
+- Battery.
+- Registered user number.
+- Last location update.
+- Schedule.
+
+## User Dashboard
+
+Display:
+- All paired vehicles.
+- Vehicle names.
+- Individual vehicle statuses.
+- Live map.
+- Current distance.
+- Active destination.
+- Alert radius.
+- Last update.
+- Communication source.
+- Tracking controls.
+- Master pause/resume control.
+
+# 26. DATABASE AND BACKEND
+
+Use Firebase Authentication and Firebase Realtime Database or another suitable secure backend.
+
+Suggested database structure:
+
+users/
+  userId/
+
+vehicles/
+  vehicleId/
+    name/
+    driverId/
+    ownerId/
+    trackingStatus/
+    activeDestinationId/
+    currentLocation/
+    battery/
+    communicationStatus/
+    schedule/
+
+destinations/
+  destinationId/
+    vehicleId/
+    name/
+    latitude/
+    longitude/
+    alertRadius/
+
+locationHistory/
+  vehicleId/
+    timestamp/
+
+notifications/
+  userId/
+    notificationId/
+
+trips/
+  vehicleId/
+    tripId/
+
+authorizedUsers/
+  vehicleId/
+    userId/
+    role/
+
+pairingCodes/
+  pairingId/
+
+Implement:
+- Secure authentication.
+- Database access rules.
+- Server-side validation.
+- Role-based permissions.
+- Unique identifiers.
+- Timestamp validation.
+- Secure pairing.
+- Revocation.
+- Data deletion.
+- Data retention.
+
+Use a scalable architecture that supports multiple vehicles and multiple authorized users.
+
+# 27. LOCAL DATABASE AND OFFLINE STORAGE
+
+Use Room or SQLite.
+
+Store:
+- Last known vehicle locations.
+- Unsynchronized location records.
+- Received SMS records.
+- Destinations.
+- Tracking settings.
+- Pending alerts.
+- Trip information.
+
+Implement:
+- Automatic synchronization.
+- Retry mechanisms.
+- Duplicate prevention.
+- Data consistency.
+- Error logging.
+
+Never lose unsynchronized records merely because the application restarts.
+
+# 28. PERMISSIONS AND SECURITY
+
+Evaluate the required permissions based on the target Android version.
+
+Potential permissions include:
+
+ACCESS_FINE_LOCATION  
+ACCESS_COARSE_LOCATION  
+ACCESS_BACKGROUND_LOCATION  
+INTERNET  
+ACCESS_NETWORK_STATE  
+FOREGROUND_SERVICE  
+FOREGROUND_SERVICE_LOCATION  
+POST_NOTIFICATIONS  
+SEND_SMS  
+RECEIVE_SMS  
+RECEIVE_BOOT_COMPLETED  
+WAKE_LOCK
+
+Request only necessary permissions.
+
+Explain why each permission is required.
+
+Handle permission denial properly.
+
+Follow Android and Google Play policies.
+
+Security requirements:
+- Secure authentication.
+- Encrypted communication.
+- Secure pairing.
+- Database access rules.
+- Server-side API secrets.
+- SMS sender verification.
+- Duplicate-message protection.
+- Location access control.
+- User consent.
+- Data deletion.
+- No unauthorized tracking.
+- No sharing of the user's GPS location with drivers.
+
+# 29. ERROR HANDLING AND RELIABILITY
+
+Handle:
+- GPS unavailable.
+- Internet failure.
+- SMS failure.
+- Firebase failure.
+- SMS gateway failure.
+- Poor GPS accuracy.
+- Duplicate SMS.
+- Invalid pairing.
+- Expired pairing code.
+- Stale coordinates.
+- Low battery.
+- App termination.
+- Device reboot.
+- Permission denial.
+- Invalid destination.
+- Multiple simultaneous vehicle updates.
+- Network switching.
+
+Display clear and useful error messages.
+
+Never display fake coordinates or fake successful delivery statuses.
+
+# 30. TESTING REQUIREMENTS
+
+Test the application using real Android devices.
+
+Test the following:
+
+1. Driver and User Mode.
+2. Pairing and authentication.
+3. Multiple vehicle registration.
+4. Custom vehicle naming.
+5. Independent vehicle tracking.
+6. Individual pause/resume.
+7. Master pause/resume.
+8. Driver tracking stop.
+9. One-way location sharing.
+10. GPS without internet.
+11. Internet-to-SMS switching.
+12. SMS-to-internet switching.
+13. SMS message validation.
+14. Approximate network positioning.
+15. Dynamic destinations.
+16. Multiple saved destinations.
+17. Haversine distance calculation.
+18. Proximity notifications.
+19. Arrival and departure alerts.
+20. Push notifications.
+21. SMS notifications.
+22. Local proximity alerts from received SMS.
+23. Background tracking.
+24. Locked-phone tracking.
+25. Tracking schedules.
+26. Battery and GPS monitoring.
+27. Offline storage and synchronization.
+28. Offline maps.
+29. ETA.
+30. Trip history.
+31. SOS.
+32. Multiple authorized users.
+33. Security and access restrictions.
+34. Permission denial.
+35. GPS and communication failures.
+
+Prepare a test report showing:
+
+- Passed.
+- Failed.
+- Not tested.
+- Requires credentials.
+- Requires physical device.
+- Requires external service.
+
+# 31. RECOMMENDED TECHNOLOGY STACK
+
+Preferred implementation:
+
+Android:
+- Android Studio.
+- Java and XML.
+- Material Design 3.
+- Google Play Services Location.
+- Foreground Services.
+- Room Database.
+- WorkManager.
+
+Backend:
+- Firebase Authentication.
+- Firebase Realtime Database.
+- Firebase Cloud Messaging.
+- Firebase Cloud Functions.
+
+Maps:
+- Google Maps SDK or MapLibre.
+
+Offline:
+- Room/SQLite.
+- Local location storage.
+- Appropriate offline map solution.
+
+SMS:
+- Android SMS functionality where permitted.
+- Configurable SMS gateway for server-generated notifications.
+
+If the development platform cannot generate native Java/XML applications, use Flutter or another suitable Android application framework.
+
+Do not create only a website or web dashboard.
+
+# 32. DEVELOPMENT WORKFLOW
+
+Build the application in stages.
+
+Do not attempt to generate the entire application in one unverified step.
+
+Phase 1: Inspect the existing project and workspace.
+
+Phase 2: Create the UI and navigation.
+
+Phase 3: Implement authentication and vehicle pairing.
+
+Phase 4: Implement multi-vehicle architecture and custom naming.
+
+Phase 5: Implement tracking ON/OFF, pause/resume and master controls.
+
+Phase 6: Implement GPS tracking and foreground services.
+
+Phase 7: Implement Firebase synchronization.
+
+Phase 8: Implement maps and dynamic destinations.
+
+Phase 9: Implement distance calculations and geofencing.
+
+Phase 10: Implement push notifications.
+
+Phase 11: Implement SMS location sharing.
+
+Phase 12: Implement SMS notifications and local proximity alerts.
+
+Phase 13: Implement approximate network location and offline storage.
+
+Phase 14: Implement offline maps and ETA.
+
+Phase 15: Implement schedules and vehicle health monitoring.
+
+Phase 16: Implement SOS and multiple authorized users.
+
+Phase 17: Implement trip history and analytics.
+
+Phase 18: Perform security testing and reliability testing.
+
+Phase 19: Generate and verify APK.
+
+After every phase:
+- Explain what was implemented.
+- List files created or modified.
+- Run appropriate tests.
+- Fix errors before proceeding.
+- Identify remaining configuration requirements.
+
+Do not overwrite working code without inspecting it first.
+
+Do not create empty screens, fake integrations, nonfunctional buttons, simulated GPS or placeholder implementations presented as complete features.
+
+If API credentials are missing, build the integration correctly and explain exactly how to configure it. Never invent credentials.
+
+# 33. FINAL DELIVERABLES
+
+Provide:
+
+1. Complete Android source code.
+2. All application screens and layouts.
+3. Driver Mode.
+4. User Mode.
+5. Multi-vehicle management.
+6. Custom vehicle naming.
+7. Tracking ON/OFF and pause/resume controls.
+8. Firebase backend integration.
+9. Database security rules.
+10. GPS tracking service.
+11. SMS location-sharing functionality.
+12. Push notifications.
+13. SMS alert integration.
+14. Dynamic destinations.
+15. Distance and proximity alerts.
+16. Offline storage and synchronization.
+17. Network-based approximate positioning.
+18. Maps and offline map functionality where configured.
+19. ETA.
+20. Vehicle health monitoring.
+21. Trip history and reports.
+22. SOS.
+23. Multiple authorized users.
+24. Testing report.
+25. Firebase setup documentation.
+26. Google Maps or MapLibre setup instructions.
+27. SMS gateway setup instructions.
+28. Build and installation instructions.
+29. Debug APK.
+30. Release APK build instructions.
+
+Clearly identify the exact APK output path.
+
+Explain how to install the application on:
+- The owner's smartphone.
+- Each driver's smartphone.
+
+# 34. FINAL DEVELOPMENT RULES
+
+The following rules are mandatory:
+
+1. Build a real working Android application, not a visual prototype.
+2. Support multiple vehicles from the beginning.
+3. Allow fully customizable vehicle names.
+4. Allow independent tracking controls for every vehicle.
+5. Provide master pause/resume controls.
+6. Preserve vehicle records and trip history when tracking is paused.
+7. Maintain strictly one-way location sharing.
+8. Support dynamic destinations.
+9. Support GPS tracking without mobile internet where possible.
+10. Implement SMS fallback only when cellular SMS is available and permitted.
+11. Support local proximity calculations using received SMS coordinates.
+12. Provide automatic push and SMS notifications.
+13. Continue background tracking within Android's permitted restrictions.
+14. Never fabricate location, distance, ETA or notification delivery.
+15. Never claim a feature is complete unless it has been implemented and tested.
+16. Clearly disclose limitations requiring external services, credentials or physical devices.
+17. Prioritize security, reliability, battery efficiency and user consent.
+18. Do not stop after completing the UI. Continue through backend integration, testing and APK generation.
+
+# FINAL EXPECTATION
+
+Deliver a complete, scalable, secure and user-friendly Android Smart Vehicle Tracker.
+
+The application must allow an owner to monitor multiple independently paired vehicles, assign custom names, choose destinations, receive automatic delivery alerts, track vehicles using GPS and SMS fallback, view journey history, manage tracking schedules and control when each vehicle is tracked.
+
+The owner must be able to turn tracking ON or OFF whenever required, pause individual vehicles, resume them later and control all vehicles through a master switch.
+
+Build the actual application, test it on real devices and provide the final installable APK along with the complete source code and setup documentation.# ADDITIONAL REQUIREMENT: PROFESSIONAL UI, FUNCTIONAL BUTTONS AND COMPLETE FEATURE INTEGRATION
+
+Create a premium, professional, modern Android application interface.
+
+Design requirements:
+- Use Material Design 3.
+- Use a consistent navy blue, white and light grey theme.
+- Use green for active tracking, orange for warnings and red for stopped or disconnected states.
+- Use smooth screen transitions and subtle animations.
+- Use consistent icons, spacing, typography and rounded cards.
+- Ensure the interface looks professional on different Android screen sizes.
+- Avoid cluttered screens and unnecessary buttons.
+- Use bottom navigation or a suitable navigation structure.
+- Include loading indicators, empty states, error messages and confirmation dialogs.
+
+FUNCTIONALITY REQUIREMENTS:
+
+1. Every visible button must perform its actual intended action.
+2. Do not create decorative or nonfunctional buttons.
+3. Connect every screen to the appropriate business logic, database and backend.
+4. Ensure changes are reflected throughout the application.
+5. Vehicle renaming must update the dashboard, map, notifications, SMS and history.
+6. Destination changes must update distance calculations and geofencing.
+7. Tracking pause and resume controls must correctly start and stop the tracking service.
+8. Individual vehicle controls must not interfere with other vehicles.
+9. Master controls must correctly operate on all applicable vehicles.
+10. Push and SMS notification settings must be independently respected.
+11. Location updates must correctly update the map and vehicle information.
+12. Offline SMS locations must be validated and integrated into the same tracking engine.
+13. History and reports must use actual saved data.
+14. Display accurate statuses for Live, Paused, Stopped, Offline, Stale and Unavailable.
+15. All navigation, back buttons, dialogs, settings and forms must work correctly.
+
+# MASTER PROMPT: BUILD A COMPLETE SMART VEHICLE TRACKER ANDROID APPLICATION
+
+## 1. PROJECT OVERVIEW
+
+Act as a senior Android application developer, UI/UX designer, backend developer, database architect, and software tester.
+
+Build a complete, professional, fully functional Android application named:
+
+**SMART VEHICLE TRACKER – MULTI-VEHICLE LIVE TRACKING, INTELLIGENT LOCATION MONITORING, OFFLINE TRACKING AND AUTOMATED DELIVERY ALERTS**
+
+The application must allow vehicle owners to monitor multiple vehicles using the driver's Android phone as the location-sharing device.
+
+The application must have two separate modes within the same Android application:
+
+1. Driver Mode – Shares the vehicle's location with the authorized owner.
+2. Owner/User Mode – Monitors multiple vehicles, views their live locations, manages destinations, and receives delivery notifications.
+
+This must be a real, working Android application, not merely a UI prototype or web dashboard.
+
+Every screen, button, setting, notification, database operation, and integration must be connected to actual application logic.
+
+Do not create fake GPS tracking, simulated live locations, decorative buttons, or integrations that only appear to work.
+
+If a feature requires external credentials, API keys, permissions, or service configuration, implement the integration correctly and provide clear setup instructions. Never invent credentials or claim an integration is operational before it has been tested.
+
+---
+
+# 2. CORE APPLICATION ARCHITECTURE
+
+Create one Android application with two distinct operating modes.
+
+### A. Driver Mode
+
+Driver Mode runs on the driver's Android phone.
+
+Its responsibilities are:
+
+- Share the phone's location with the authorized owner.
+- Maintain the assigned vehicle connection.
+- Collect GPS coordinates when tracking is authorized and active.
+- Upload location data through the internet.
+- Use SMS location sharing as a fallback where permitted.
+- Store location data locally when communication is unavailable.
+- Display tracking and device health status.
+- Allow the driver to start, pause, resume, and stop tracking.
+- Provide an SOS emergency button.
+
+The driver must not have access to the owner's GPS location.
+
+The driver must not receive delivery-related notifications, destination alerts, arrival notifications, departure notifications, or distance-threshold notifications.
+
+### B. Owner/User Mode
+
+Owner Mode runs on the vehicle owner's Android phone.
+
+Its responsibilities are:
+
+- Register and pair multiple driver devices.
+- Add and manage multiple vehicles.
+- View live vehicle locations.
+- Connect to previously paired vehicles with one tap.
+- Manage destinations and geofences.
+- Calculate vehicle-to-destination distances.
+- Receive approaching, arrival, and departure notifications.
+- View vehicle health and connection status.
+- View trip history and reports.
+- Manage authorized users.
+- Configure schedules and notification preferences.
+
+### C. Location-sharing direction
+
+Implement strictly one-way location sharing:
+
+**Driver's Phone → Backend/Communication System → Owner's Phone**
+
+Never transmit the owner's GPS location to the driver.
+
+Separate driver-side and owner-side permissions, screens, data access, and notification logic.
+
+---
+
+# 3. USER AUTHENTICATION AND ACCOUNT MANAGEMENT
+
+Implement secure authentication.
+
+Required functionality:
+
+- User registration.
+- Login.
+- Logout.
+- Password reset.
+- Account profile.
+- Secure session management.
+- Owner account creation.
+- Driver account/device association.
+- Multiple authorized users.
+- Role-based permissions.
+
+Roles:
+
+1. Owner – Full access to owned vehicles and settings.
+2. Admin – Access to assigned vehicle management functions.
+3. Viewer – Can view authorized vehicle locations and status but cannot change critical settings.
+
+Protect all backend operations with authentication and authorization rules.
+
+A driver must only be able to share the location of the vehicle assigned to their device.
+
+An owner must only access vehicles for which they have authorization.
+
+---
+
+# 4. MULTI-VEHICLE MANAGEMENT
+
+This is a major requirement.
+
+The owner must be able to add and monitor multiple vehicles from one account.
+
+Each vehicle must have:
+
+- Unique internal vehicle ID.
+- Custom vehicle display name.
+- Assigned driver.
+- Driver device ID.
+- Pairing status.
+- Connection status.
+- Current location.
+- Last location update.
+- GPS accuracy.
+- Battery percentage.
+- Internet status.
+- SMS communication status.
+- Tracking status.
+- Active destination.
+- Destination alert radius.
+- Tracking schedule.
+- Trip history.
+- Notification history.
+
+### Custom vehicle naming
+
+Allow owners to give vehicles any name they want.
+
+Examples:
+
+- College Delivery
+- Home Vehicle
+- Office Van
+- Personal Vehicle
+- Hyderabad Delivery
+- Vehicle 01
+
+The owner must be able to:
+
+- Add a vehicle.
+- Rename a vehicle.
+- Edit its information.
+- Assign or change a driver.
+- Disconnect a driver.
+- Re-pair a device.
+- Delete a vehicle.
+- Temporarily disable a vehicle.
+- Restore a disabled vehicle.
+
+Changing a vehicle's display name must update that name everywhere, including the dashboard, map, notifications, SMS messages, trip history, and reports.
+
+Do not change the vehicle's internal ID when its display name changes.
+
+### Vehicle dashboard
+
+Display individual vehicle cards containing:
+
+- Vehicle name.
+- Driver name.
+- Current location.
+- Live/Offline/Paused status.
+- Battery percentage.
+- GPS availability.
+- Internet availability.
+- Last update time.
+- Distance to active destination.
+- Communication method.
+
+Provide options to open the vehicle details, view its map, manage its destination, and control tracking.
+
+Allow the owner to display all vehicles on one map or select a single vehicle.
+
+Every vehicle must operate independently. Pausing one vehicle must not affect another.
+
+---
+
+# 5. SECURE DEVICE PAIRING AND PERSISTENT CONNECTION
+
+Implement a persistent pairing system.
+
+### First-time pairing
+
+1. Owner creates a vehicle.
+2. Backend generates a unique, secure, time-limited pairing code or QR code.
+3. Driver installs and opens the application.
+4. Driver selects Driver Mode.
+5. Driver enters or scans the pairing code.
+6. Driver reviews and grants required location permissions.
+7. Driver explicitly authorizes location sharing with the owner.
+8. Backend verifies the pairing request.
+9. Backend saves the relationship between:
+   - Vehicle ID.
+   - Driver device ID.
+   - Owner account ID.
+   - Authorized sharing permissions.
+10. Pairing is completed.
+
+Pairing must be secure, authenticated, and protected against unauthorized device registration.
+
+### Persistent pairing
+
+After successful first-time pairing:
+
+- Save the pairing securely.
+- Do not ask for a new pairing code during ordinary reconnection.
+- Do not repeatedly ask for permissions that have already been granted.
+- Preserve pairing during temporary internet disconnections.
+- Allow secure session renewal.
+- Allow the owner to revoke pairing.
+- Allow the driver to stop or revoke location sharing.
+
+### One-click connection
+
+This is a critical feature.
+
+The owner must be able to open the dashboard, select a previously paired vehicle, and press:
+
+**CONNECT & TRACK**
+
+The application should automatically:
+
+1. Verify the saved pairing.
+2. Check the driver's device availability.
+3. Contact the previously paired device through the backend.
+4. Check whether the driver's tracking service is active or can resume under existing permissions and schedule.
+5. Resume location synchronization when permitted.
+6. Update the owner dashboard.
+7. Display the latest received location and connection status.
+
+The owner must not have to repeat the pairing procedure every time.
+
+### Important Android limitation
+
+One-click connection must not bypass Android permissions, driver consent, device security, or operating-system restrictions.
+
+The application cannot remotely wake a powered-off phone, secretly enable GPS, override a driver's stop/pause action, or guarantee background execution when Android prevents it.
+
+If the driver has paused or revoked sharing, the application must respect that decision.
+
+### Connection statuses
+
+Implement these distinct statuses:
+
+- Paired – Device is registered.
+- Connected – Communication with the device is established.
+- Live Tracking – Fresh location updates are being received.
+- Connecting – Connection attempt is in progress.
+- Driver Offline – Driver's device is unreachable.
+- Tracking Paused – Driver has paused tracking.
+- Tracking Stopped – Current tracking session has ended.
+- Permission Required – Required permission is unavailable.
+- GPS Unavailable – Location provider cannot provide a usable location.
+- Stale Location – Last location is too old to be considered live.
+- Disconnected – Pairing or communication has been removed.
+
+Never show an old location as live.
+
+---
+
+# 6. DRIVER MODE DASHBOARD
+
+Create a clean, simple, professional interface.
+
+Display:
+
+- Assigned vehicle name.
+- Owner name or registered owner contact.
+- Current tracking status.
+- GPS status.
+- Internet status.
+- SMS availability where detectable.
+- Phone battery percentage.
+- Last successful location update.
+- Tracking schedule.
+- Communication status.
+
+Provide these controls:
+
+- Start Tracking.
+- Pause Tracking.
+- Resume Tracking.
+- Stop Tracking.
+- SOS Emergency.
+
+### Driver-side privacy requirements
+
+The driver must not receive unnecessary notifications.
+
+The driver should primarily check tracking status by opening the application.
+
+Do not generate separate notifications for every location update.
+
+Do not generate notifications when:
+
+- The vehicle approaches the destination.
+- The vehicle enters an alert radius.
+- The vehicle reaches the destination.
+- The vehicle departs from the destination.
+- The owner opens the map.
+- The owner checks the vehicle location.
+- The owner changes destination settings.
+
+Do not send the driver delivery-related notifications, distance alerts, or owner-side monitoring alerts.
+
+### Android foreground service notification
+
+Android may require an ongoing visible foreground-service notification while background location tracking is active.
+
+Implement this transparently, with the least disruptive configuration supported by Android:
+
+- Quiet notification channel.
+- No unnecessary sound.
+- No vibration.
+- No repeated pop-ups.
+- Minimal notification content.
+- Clear indication that location sharing is active.
+- A route back to the app's tracking controls.
+
+Do not bypass or conceal Android's location-sharing transparency requirements.
+
+The driver's in-app dashboard must always show the actual tracking state when opened.
+
+---
+
+# 7. TRACKING CONTROLS
+
+Implement independent controls for every vehicle.
+
+### Individual controls
+
+- Start Tracking.
+- Pause Tracking.
+- Resume Tracking.
+- Stop Tracking.
+- Enable Tracking.
+- Disable Tracking.
+
+### Master controls
+
+- Pause All.
+- Resume All.
+- Stop All Monitoring.
+
+### Behaviour
+
+When a vehicle is paused:
+
+- Stop collecting new tracking locations for that session.
+- Stop uploading new locations.
+- Stop sending tracking SMS messages.
+- Stop generating new proximity alerts for that vehicle.
+- Preserve its pairing.
+- Preserve its destinations.
+- Preserve its settings.
+- Preserve its history.
+- Display PAUSED.
+
+When a vehicle is stopped:
+
+- End the current tracking session.
+- Preserve pairing and vehicle information.
+- Preserve historical data.
+- Allow a new session to be started later.
+
+When disabled:
+
+- Prevent tracking until explicitly enabled again.
+
+Require confirmation before destructive actions such as removing a vehicle, revoking pairing, or stopping all monitoring.
+
+The owner must not be able to override driver consent or a driver's explicit stop/revoke action.
+
+---
+
+# 8. LIVE GPS LOCATION TRACKING
+
+Use Android's location APIs, preferably Google Play Services Fused Location Provider where appropriate.
+
+Collect:
+
+- Latitude.
+- Longitude.
+- Accuracy.
+- Speed.
+- Bearing/direction.
+- Timestamp.
+- Battery percentage.
+- Location provider/source.
+- Vehicle ID.
+- Device ID.
+- Tracking session ID.
+
+### Location update frequency
+
+Use an adaptive update strategy.
+
+Suggested defaults:
+
+- Moving vehicle: approximately every 30 seconds.
+- Stationary vehicle: reduce update frequency.
+- Poor GPS signal: retry intelligently.
+- Low battery: offer or apply an appropriately configured power-saving mode.
+
+Allow the owner or application administrator to configure update intervals within reasonable limits.
+
+### Location validation
+
+Implement:
+
+- Accuracy checks.
+- Timestamp validation.
+- Duplicate update prevention.
+- Stale-location detection.
+- Invalid-coordinate rejection.
+- Sudden GPS-jump detection.
+- Location source identification.
+
+Never display a fabricated location or invent an ETA.
+
+---
+
+# 9. INTERNET TRACKING THROUGH FIREBASE
+
+Use Firebase as the primary communication method.
+
+Suggested Firebase components:
+
+- Firebase Authentication.
+- Firebase Realtime Database.
+- Firebase Cloud Messaging.
+- Firebase Cloud Functions or a secure backend.
+
+When internet is available:
+
+1. Driver collects a location.
+2. Driver sends it to the authenticated backend.
+3. Backend verifies device and vehicle authorization.
+4. Backend stores the location.
+5. Owner receives the updated location.
+6. Owner dashboard refreshes.
+7. Owner-side distance and geofence logic evaluates the location.
+
+Use secure Firebase database rules.
+
+Do not allow unauthorized users to read or modify vehicle locations.
+
+Use server-side logic for important authorization and notification operations.
+
+Do not store sensitive service credentials inside the APK.
+
+---
+
+# 10. SMS FALLBACK LOCATION SHARING
+
+Implement SMS as a fallback when internet connectivity is unavailable.
+
+### Basic behaviour
+
+When internet is unavailable:
+
+1. Driver checks whether SMS communication is available.
+2. Driver collects a fresh location.
+3. Application sends a location SMS to the owner's registered number, if SMS sharing has been authorized and supported.
+4. Owner receives the SMS.
+5. Owner application validates the message.
+6. Owner application extracts coordinates.
+7. Owner map updates.
+8. Owner-side proximity calculations run locally.
+
+Suggested SMS format:
+
+TRACK|VEHICLE_ID|LATITUDE|LONGITUDE|ACCURACY|SPEED|TIMESTAMP|MESSAGE_ID
+
+Example:
+
+TRACK|VEH001|17.3850|78.4867|12|35|2026-12-09T10:30:00+05:30|MSG1001
+
+Use a configurable default SMS interval of approximately five minutes when offline, subject to user configuration and sensible usage limits.
+
+Do not send an SMS for every 30-second GPS update.
+
+### SMS validation
+
+The owner application must verify:
+
+- Registered sender number or authenticated message origin.
+- Vehicle ID.
+- Pairing authorization.
+- Timestamp.
+- Message ID.
+- Duplicate messages.
+- Coordinate validity.
+- Message integrity.
+
+Reject unauthorized or invalid messages.
+
+### SMS and Android policy requirements
+
+Use SMS functionality only through Android-supported APIs and permissions.
+
+Request explicit permission where required.
+
+Respect Google Play policies and applicable carrier and regional rules.
+
+Do not promise unrestricted automatic SMS reading or background SMS reception. If automatic reception is unavailable under the applicable Android version or distribution policy, provide a compliant alternative such as user-initiated message import or an approved messaging integration.
+
+If sending SMS requires a gateway or paid service, provide the integration and configuration instructions.
+
+### Switching back to internet
+
+When internet returns:
+
+- Automatically restore Firebase communication.
+- Upload buffered location records.
+- Synchronize trip history.
+- Avoid duplicate location records.
+- Preserve correct chronological order.
+- Update the owner with the current connection method.
+
+---
+
+# 11. OFFLINE LOCATION STORAGE
+
+Use Room/SQLite for local storage.
+
+When both internet and SMS are unavailable:
+
+- Continue collecting locations only while authorized tracking is active and Android permits it.
+- Store valid location records locally.
+- Mark them as pending synchronization.
+- Preserve timestamps.
+- Retry synchronization when connectivity returns.
+- Avoid duplicate records.
+- Use retry backoff.
+- Protect pending data from accidental loss.
+
+When offline locations are displayed to the owner, clearly label them as historical or last known locations.
+
+Do not label buffered coordinates as live.
+
+### GPS without internet
+
+GPS positioning can work without mobile internet if the phone can receive satellite signals.
+
+However:
+
+- Initial location acquisition may take longer.
+- Indoor GPS may be weak.
+- Network-based location may be unavailable.
+- Approximate network location must be labelled accurately.
+- If no location provider can determine a usable position, show GPS Unavailable.
+
+Do not claim unrestricted access to cellular tower data or GPS-level accuracy from network location.
+
+---
+
+# 12. DESTINATION MANAGEMENT
+
+Do not hardcode any destination.
+
+The owner must be able to configure destinations separately for every vehicle.
+
+### Destination functions
+
+- Add destination.
+- Search destination by name or address.
+- Enter an address manually.
+- Select a point on the map.
+- Save destination.
+- Rename destination.
+- Edit destination.
+- Delete destination.
+- Select active destination.
+- Change destination at any time.
+
+Allow multiple saved destinations for each vehicle.
+
+Examples:
+
+- College.
+- Home.
+- Warehouse.
+- Customer Address.
+- Delivery Point.
+
+Changing a destination must update:
+
+- Active destination marker.
+- Vehicle-to-destination distance.
+- Geofence configuration.
+- Alert thresholds.
+- Arrival/departure detection.
+
+Reset the old destination's alert state when a new destination becomes active.
+
+---
+
+# 13. OWNER-ONLY DISTANCE CALCULATION AND DELIVERY ALERTS
+
+This is one of the most important features.
+
+All proximity and delivery alerts must be generated for the owner or authorized Owner Mode users only.
+
+The driver must never receive them.
+
+### Configurable distance thresholds
+
+Allow the owner to configure thresholds such as:
+
+- 10 km.
+- 5 km.
+- 2 km.
+- 1 km.
+- Custom distance.
+
+The owner should receive notifications when:
+
+1. Vehicle approaches a configured distance.
+2. Vehicle enters the configured alert radius.
+3. Vehicle gets very close.
+4. Vehicle arrives at the destination.
+5. Vehicle remains at the destination.
+6. Vehicle departs from the destination.
+
+Example:
+
+Vehicle: College Delivery
+
+Destination: College
+
+Alert settings:
+- 10 km away.
+- 5 km away.
+- 2 km away.
+- 1 km away.
+- Arrived.
+
+Example owner notifications:
+
+"College Delivery is 5 km away from College."
+
+"College Delivery has entered the 1 km alert zone."
+
+"College Delivery has arrived at College."
+
+"College Delivery has departed from College."
+
+### Geofence implementation
+
+Use the Haversine formula or an appropriate geospatial calculation to determine distance.
+
+Implement:
+
+- Configurable radius.
+- GPS accuracy validation.
+- Stale-location checks.
+- Entry detection.
+- Exit detection.
+- Hysteresis to avoid GPS boundary fluctuations.
+- Cooldown periods.
+- Duplicate alert prevention.
+- Alert state persistence.
+
+Do not generate repeated alerts while the vehicle remains inside the same radius.
+
+### Important separation
+
+All distance and destination notification logic must run in the owner-side notification system or authorized backend.
+
+Do not implement driver-side destination notifications.
+
+Do not send owner proximity notifications to the driver's device.
+
+---
+
+# 14. OWNER NOTIFICATION SYSTEM
+
+Support independently configurable notification channels.
+
+### Push notifications
+
+Use Firebase Cloud Messaging.
+
+Support owner notifications when:
+
+- Vehicle approaches destination.
+- Vehicle enters an alert radius.
+- Vehicle arrives.
+- Vehicle departs.
+- Vehicle goes offline.
+- Tracking becomes stale.
+- Battery becomes low.
+- GPS becomes unavailable.
+- SOS is triggered.
+- Pairing or connection fails.
+
+Use server-side notification logic where appropriate.
+
+Do not assume an FCM send request guarantees device delivery.
+
+### SMS notifications
+
+Allow the owner to configure SMS alerts through an approved SMS gateway or service.
+
+Support:
+
+- Arrival notifications.
+- Proximity notifications.
+- Departure notifications.
+- SOS alerts.
+- Critical vehicle health warnings.
+
+Keep gateway credentials on the backend.
+
+Track SMS delivery status accurately:
+
+- Submitted.
+- Accepted.
+- Delivered, if confirmed.
+- Failed.
+- Unknown.
+
+Never claim that an SMS was delivered without confirmation.
+
+### Local notifications
+
+When internet is unavailable but valid SMS coordinates are received, the owner app must be able to calculate proximity locally and issue local Android notifications.
+
+The local notification engine must use the latest valid coordinates and avoid duplicate alerts.
+
+### Notification settings
+
+Allow owners to enable or disable individual notification categories and choose supported notification channels.
+
+The owner's notification preferences must not change the driver's notification preferences.
+
+---
+
+# 15. MAP AND VEHICLE VISUALIZATION
+
+Integrate Google Maps SDK or MapLibre.
+
+The owner should be able to:
+
+- View one vehicle.
+- View multiple vehicles.
+- Select a vehicle marker.
+- View the current or last-known position.
+- View destination markers.
+- View the route where routing data is available.
+- View distance to destination.
+- View vehicle status.
+- View the last update timestamp.
+- Switch between map and list views.
+
+Use clear marker styles:
+
+- Green – Live.
+- Orange – Warning or stale.
+- Red – Stopped, disconnected or critical.
+- Grey – Offline or disabled.
+
+Do not confuse a stale location with a live one.
+
+### Offline maps
+
+Where possible, implement an offline-capable map solution using MapLibre and properly licensed map tiles or offline map packages.
+
+Allow the owner to view cached maps and the latest received coordinates without internet.
+
+Do not promise offline traffic information, live routing or ETA unless the required data is available.
+
+### ETA
+
+Show ETA only when reliable routing data is available.
+
+Otherwise display "ETA unavailable" rather than inventing a value.
+
+---
+
+# 16. DRIVER AND VEHICLE HEALTH MONITORING
+
+The owner dashboard must display:
+
+- Driver device battery.
+- GPS availability.
+- GPS accuracy.
+- Internet connectivity.
+- SMS availability where detectable.
+- Last successful location update.
+- Tracking service status.
+- Communication method.
+- Device connection state.
+
+Generate owner-side warnings for:
+
+- Low battery.
+- GPS unavailable.
+- Internet lost.
+- SMS fallback unavailable.
+- Location updates stopped.
+- Stale location.
+- Tracking service failure.
+- Permission revoked.
+- Device disconnected.
+
+Provide understandable troubleshooting guidance.
+
+Do not generate unnecessary driver notifications for owner-side monitoring events.
+
+---
+
+# 17. SOS EMERGENCY FEATURE
+
+Include a clearly visible SOS button in Driver Mode.
+
+When the driver presses SOS:
+
+1. Display a confirmation option to prevent accidental activation.
+2. Send an emergency alert to the authorized owner.
+3. Include vehicle ID and vehicle name.
+4. Include latest available location.
+5. Include timestamp.
+6. Include battery percentage.
+7. Include connection status.
+8. Include tracking status.
+9. Use Firebase if internet is available.
+10. Use an authorized SMS fallback where possible.
+
+Provide confirmation to the driver that the SOS request was submitted or explain why it failed.
+
+Do not automatically place an emergency call.
+
+Allow the owner to view SOS events in notification history.
+
+---
+
+# 18. AUTOMATIC TRACKING SCHEDULE
+
+Implement configurable tracking schedules.
+
+Default schedule:
+
+**9:00 AM to 4:00 PM – Asia/Kolkata time.**
+
+Allow owners or authorized administrators to configure:
+
+- Days of the week.
+- Start time.
+- End time.
+- Different schedules for different vehicles.
+- Enable/disable schedule.
+- Manual pause.
+- Manual resume.
+
+When the scheduled time begins, tracking may resume only if:
+
+- Pairing is valid.
+- Driver authorization remains active.
+- Required permissions are available.
+- The device is reachable.
+- Android permits the tracking service to run.
+
+A schedule must never override an explicit driver revocation or Android permission denial.
+
+Display schedule information in both appropriate dashboards.
+
+---
+
+# 19. TRIP HISTORY AND REPORTS
+
+Maintain a separate trip history for every vehicle.
+
+Record:
+
+- Trip ID.
+- Vehicle ID.
+- Vehicle name.
+- Driver.
+- Start time.
+- End time.
+- Starting location.
+- Ending location.
+- Route coordinates.
+- Total distance.
+- Journey duration.
+- Stops.
+- Active destination.
+- Arrival events.
+- Departure events.
+- Communication method.
+- Tracking session status.
+
+### Owner features
+
+- View previous trips.
+- Select vehicle.
+- Filter by date.
+- Search trip records.
+- View route history.
+- View distance travelled.
+- View journey duration.
+- View stop history.
+- View notification history.
+- Export reports as CSV or PDF.
+- Delete records where authorized.
+- Configure data retention.
+
+Do not calculate precise historical distance from incomplete location samples without explaining the limitation.
+
+---
+
+# 20. MULTIPLE AUTHORIZED USERS
+
+Allow the owner to share selected vehicle access with other users.
+
+Roles:
+
+- Owner.
+- Admin.
+- Viewer.
+
+Features:
+
+- Invite users.
+- Assign vehicles.
+- Set permissions.
+- Revoke access.
+- View authorized users.
+- Maintain access history.
+
+A Viewer must not be able to change pairing, revoke the driver, delete vehicles, or modify critical settings unless explicitly authorized.
+
+---
+
+# 21. DRIVER PRIVACY AND SECURITY
+
+Implement strong security.
+
+Requirements:
+
+- Explicit driver consent before sharing location.
+- Clear indication of active location sharing.
+- Secure authentication.
+- Encrypted communication using HTTPS/TLS.
+- Secure token handling.
+- Firebase security rules.
+- Backend authorization checks.
+- Secure pairing codes.
+- Protection against unauthorized location access.
+- Secure storage of sensitive local data.
+- No hardcoded API keys or SMS gateway secrets.
+- No hidden tracking.
+- No secret GPS activation.
+- No unauthorized access to another phone.
+- Driver can stop or revoke sharing.
+
+The owner must not be able to bypass driver consent.
+
+The application must respect Android background-location rules, foreground-service requirements, battery restrictions, and Google Play policies.
+
+Request only necessary permissions and explain why they are needed.
+
+---
+
+# 22. COMPLETE UI/UX DESIGN
+
+Create a premium, modern, professional Android application.
+
+Use Material Design 3 principles.
+
+### Visual style
+
+Use:
+
+- Navy blue as the primary brand colour.
+- White and light grey backgrounds.
+- Green for active/live status.
+- Red for stopped/disconnected/critical status.
+- Orange for warnings.
+- Rounded cards.
+- Modern typography.
+- Consistent icons.
+- Smooth transitions.
+- Clear spacing.
+- Responsive layouts.
+- Accessible text and controls.
+
+Avoid an outdated or cluttered interface.
+
+### Required screens
+
+1. Splash Screen.
+2. Welcome Screen.
+3. Registration.
+4. Login.
+5. Forgot Password.
+6. Mode Selection.
+7. Owner Dashboard.
+8. Driver Dashboard.
+9. Vehicle List.
+10. Add Vehicle.
+11. Edit Vehicle.
+12. Vehicle Details.
+13. Pairing Screen.
+14. QR/Pairing Code Screen.
+15. Live Tracking Map.
+16. Destination Management.
+17. Add/Edit Destination.
+18. Tracking Controls.
+19. Tracking Schedule.
+20. Vehicle Health.
+21. Notification History.
+22. Trip History.
+23. Trip Details.
+24. Reports and Export.
+25. Authorized Users.
+26. SOS Emergency.
+27. Driver Permissions.
+28. App Settings.
+29. Privacy and Security.
+30. Help and Troubleshooting.
+
+### Owner dashboard
+
+Prioritize:
+
+- Total registered vehicles.
+- Live vehicles.
+- Offline vehicles.
+- Paused vehicles.
+- Vehicle cards.
+- Map preview.
+- Active destination.
+- Distance to destination.
+- Last location update.
+- Connect & Track button.
+- Individual vehicle controls.
+- Master monitoring controls.
+- Recent alerts.
+
+### Driver dashboard
+
+Prioritize:
+
+- Assigned vehicle.
+- Tracking status.
+- Start/Pause/Resume/Stop controls.
+- GPS status.
+- Internet status.
+- Battery.
+- Last location update.
+- Schedule.
+- SOS button.
+
+Do not display owner-only delivery or destination monitoring information in Driver Mode.
+
+---
+
+# 23. BUTTON AND FEATURE FUNCTIONALITY
+
+Every visible button must perform its actual function.
+
+Examples:
+
+- Connect & Track must initiate the real connection workflow.
+- Add Vehicle must save a real vehicle record.
+- Rename Vehicle must update the backend and every related screen.
+- Pause must stop the authorized tracking session.
+- Resume must restart it when conditions permit.
+- Stop must end the current session.
+- Delete must remove or archive the correct record after confirmation.
+- Add Destination must save a real destination.
+- Change Destination must update geofence settings.
+- SOS must initiate the emergency workflow.
+- Export must generate an actual file.
+- Logout must invalidate the current session appropriately.
+
+No dead buttons.
+
+No fake success messages.
+
+No nonfunctional menus.
+
+No screens containing placeholder content presented as completed functionality.
+
+Provide meaningful loading, success, empty, offline, permission-denied, and error states.
+
+---
+
+# 24. RECOMMENDED TECHNICAL STACK
+
+Prefer native Android development.
+
+### Android
+
+- Android Studio.
+- Java and XML layouts.
+- Material Design 3.
+- Android Jetpack components.
+- Google Play Services Fused Location Provider.
+- Android Foreground Services.
+- WorkManager.
+- AlarmManager where appropriate.
+- Room Database.
+- Android notification APIs.
+
+Flutter may be used only if the development environment cannot reliably implement the required native Android functionality. If used, preserve all features and Android-specific behaviour.
+
+### Backend
+
+- Firebase Authentication.
+- Firebase Realtime Database or Firestore where appropriate.
+- Firebase Cloud Messaging.
+- Firebase Cloud Functions or a secure backend.
+- Secure server-side notification processing.
+
+### Maps
+
+- Google Maps SDK or MapLibre.
+- Properly licensed map data.
+- Offline map packages where supported.
+
+### SMS
+
+- Android-supported SMS APIs where permitted.
+- Approved SMS gateway for owner alerts.
+- Secure server-side gateway configuration.
+
+Choose compatible versions of all dependencies.
+
+Do not introduce unnecessary technologies.
+
+---
+
+# 25. DATABASE STRUCTURE
+
+Design a scalable database.
+
+Suggested collections/tables:
+
+### Users
+- userId
+- name
+- email
+- phone
+- role
+- accountStatus
+- createdAt
+
+### Vehicles
+- vehicleId
+- ownerId
+- displayName
+- driverId
+- deviceId
+- pairingStatus
+- trackingStatus
+- activeDestinationId
+- scheduleId
+- createdAt
+
+### DevicePairings
+- pairingId
+- vehicleId
+- ownerId
+- driverId
+- deviceId
+- permissionStatus
+- pairingStatus
+- pairedAt
+- revokedAt
+
+### LiveLocations
+- locationId
+- vehicleId
+- latitude
+- longitude
+- accuracy
+- speed
+- bearing
+- timestamp
+- source
+- battery
+- sessionId
+
+### Destinations
+- destinationId
+- vehicleId
+- name
+- address
+- latitude
+- longitude
+- alertRadius
+- isActive
+
+### TrackingSessions
+- sessionId
+- vehicleId
+- startedAt
+- pausedAt
+- stoppedAt
+- sessionStatus
+
+### Notifications
+- notificationId
+- vehicleId
+- ownerId
+- destinationId
+- type
+- message
+- timestamp
+- channel
+- deliveryStatus
+
+### Trips
+- tripId
+- vehicleId
+- startTime
+- endTime
+- distance
+- duration
+- routeData
+- destinationId
+
+### SOSAlerts
+- sosId
+- vehicleId
+- driverId
+- location
+- timestamp
+- battery
+- status
+
+### Schedules
+- scheduleId
+- vehicleId
+- days
+- startTime
+- endTime
+- timezone
+- enabled
+
+### AuthorizedUsers
+- accessId
+- ownerId
+- userId
+- vehicleId
+- role
+- permissions
+
+Add indexes, validation, access rules, and appropriate data-retention policies.
+
+Use secure identifiers and avoid exposing sensitive records to unauthorized users.
+
+---
+
+# 26. ERROR HANDLING AND EDGE CASES
+
+Handle the following situations properly:
+
+- GPS switched off.
+- Location permission denied.
+- Background location permission unavailable.
+- Internet disconnected.
+- SMS unavailable.
+- Firebase connection failure.
+- SMS gateway failure.
+- Phone battery low.
+- Driver phone switched off.
+- Driver force-stops the application.
+- Android terminates background services.
+- Device reboots.
+- Pairing code expires.
+- Pairing revoked.
+- Driver changes phone.
+- Owner changes phone.
+- Invalid destination.
+- Duplicate SMS.
+- Invalid coordinates.
+- Stale location.
+- Poor GPS accuracy.
+- Multiple simultaneous vehicles.
+- Network switching between Wi-Fi and mobile data.
+- Tracking schedule conflicts.
+- Insufficient storage.
+- Unauthorized account access.
+
+Display accurate error messages and provide recovery instructions.
+
+Do not pretend that tracking is working when it is not.
+
+---
+
+# 27. PERFORMANCE AND BATTERY OPTIMIZATION
+
+Optimize the application for normal Android phones.
+
+Requirements:
+
+- Adaptive GPS updates.
+- Reduce unnecessary background work.
+- Efficient Firebase listeners.
+- Avoid duplicate uploads.
+- Batch offline synchronization where appropriate.
+- Use WorkManager for deferrable work.
+- Manage foreground services correctly.
+- Reduce unnecessary network traffic.
+- Avoid excessive SMS usage.
+- Monitor battery consumption.
+- Avoid memory leaks.
+- Handle app lifecycle transitions.
+
+Tracking accuracy and battery consumption should be balanced through configurable update policies.
+
+---
+
+# 28. TESTING REQUIREMENTS
+
+Test the complete application, not just individual screens.
+
+### Pairing tests
+
+- First-time pairing.
+- Invalid pairing code.
+- Expired pairing code.
+- Persistent pairing.
+- One-tap reconnection.
+- Revoked pairing.
+- Re-pairing a device.
+
+### Tracking tests
+
+- App open.
+- App minimized.
+- Phone locked.
+- GPS enabled.
+- GPS disabled.
+- Internet enabled.
+- Internet disabled.
+- SMS available.
+- SMS unavailable.
+- Phone offline.
+- Tracking paused.
+- Tracking resumed.
+- Tracking stopped.
+
+### Multi-vehicle tests
+
+- Add multiple vehicles.
+- Rename vehicles.
+- Track vehicles independently.
+- Pause one vehicle.
+- Resume another.
+- Delete one vehicle.
+- Change different destinations.
+
+### Notification tests
+
+- Owner proximity notifications.
+- Owner arrival notifications.
+- Owner departure notifications.
+- Owner SOS notification.
+- Owner offline warnings.
+- Driver receives no destination notifications.
+- Driver receives no proximity notifications.
+- Driver receives no repeated update notifications.
+- Required foreground-service notification is visible and quiet.
+
+### Offline tests
+
+- Internet-to-SMS fallback.
+- SMS-to-internet recovery.
+- Local buffering.
+- Duplicate prevention.
+- Synchronization after reconnection.
+
+### UI tests
+
+- All buttons work.
+- Navigation works.
+- Forms validate input.
+- Loading indicators work.
+- Error states work.
+- Empty states work.
+- Data updates across screens.
+
+Test on real Android devices wherever possible. Emulator testing alone is insufficient for verifying background location, SMS, battery behaviour, and device-specific restrictions.
+
+---
+
+# 29. DEVELOPMENT APPROACH – BUILD IN PHASES
+
+Do not attempt to create every feature in one uncontrolled code-generation step.
+
+First inspect the existing project, identify the framework and current files, and preserve all working code.
+
+Develop in these phases:
+
+### Phase 1 – Project Foundation
+- Android project setup.
+- Navigation.
+- Material Design interface.
+- Authentication screens.
+- Mode selection.
+
+### Phase 2 – User and Vehicle Management
+- User accounts.
+- Owner and driver roles.
+- Multi-vehicle database.
+- Custom vehicle names.
+- Vehicle management.
+
+### Phase 3 – Secure Pairing
+- Pairing codes and QR codes.
+- Driver-device association.
+- Persistent pairing.
+- Revocation.
+- One-click reconnection workflow.
+
+### Phase 4 – Tracking Controls
+- Start.
+- Pause.
+- Resume.
+- Stop.
+- Enable.
+- Disable.
+- Master controls.
+
+### Phase 5 – GPS Tracking
+- Location permissions.
+- Foreground service.
+- Live GPS.
+- Adaptive updates.
+- Driver dashboard status.
+
+### Phase 6 – Firebase Integration
+- Authentication.
+- Realtime database.
+- Secure data access.
+- Live owner dashboard.
+
+### Phase 7 – Maps and Destinations
+- Vehicle markers.
+- Multiple vehicles.
+- Destination management.
+- Distance calculation.
+- Geofences.
+
+### Phase 8 – Owner Notifications
+- FCM.
+- Arrival alerts.
+- Proximity alerts.
+- Departure alerts.
+- Health notifications.
+
+### Phase 9 – SMS Fallback
+- SMS location format.
+- Sending and receiving where permitted.
+- Validation.
+- Owner-side local distance calculation.
+- SMS alert integration.
+
+### Phase 10 – Offline Storage
+- Room database.
+- Local buffering.
+- Retry logic.
+- Automatic synchronization.
+
+### Phase 11 – Schedules and Health Monitoring
+- 9 AM–4 PM default schedule.
+- Custom schedules.
+- Battery monitoring.
+- GPS and network health.
+
+### Phase 12 – SOS and Multi-user Access
+- SOS system.
+- Owner notifications.
+- Role-based access.
+
+### Phase 13 – Trip History and Reports
+- Trip recording.
+- Route history.
+- Reports.
+- CSV/PDF export.
+
+### Phase 14 – Security and Integration
+- Authorization.
+- Database rules.
+- Privacy.
+- Error handling.
+- Complete feature integration.
+
+### Phase 15 – Final Testing and APK
+- Functional tests.
+- Real-device tests.
+- Battery tests.
+- Background tracking tests.
+- Security checks.
+- APK generation.
+- Installation instructions.
+
+At the end of every phase, provide:
+
+1. Features completed.
+2. Files created.
+3. Files modified.
+4. Integrations completed.
+5. Tests performed.
+6. Test results.
+7. Known issues.
+8. Required configuration.
+9. Next phase.
+
+Do not silently skip incomplete features.
+
+Do not overwrite working files without inspecting them first.
+
+---
+
+# 30. FINAL DELIVERABLES
+
+The completed project must provide:
+
+1. Complete Android Studio project.
+2. Full source code.
+3. XML layouts or equivalent UI files.
+4. Backend implementation.
+5. Firebase configuration instructions.
+6. Database structure.
+7. Firebase security rules.
+8. Required API integration instructions.
+9. SMS integration instructions.
+10. Permission configuration.
+11. Testing documentation.
+12. Setup and installation guide.
+13. Troubleshooting guide.
+14. Release-ready APK.
+15. Build instructions.
+
+The APK must install and launch on compatible Android phones.
+
+If signing or external credentials are required, explain exactly how to configure them.
+
+---
+
+# 31. FINAL ACCEPTANCE CRITERIA
+
+The application is considered complete only when the following requirements work together:
+
+- One Android application contains Driver Mode and Owner Mode.
+- Driver can securely pair with an owner.
+- Owner can manage multiple vehicles.
+- Vehicles can have customizable names.
+- Pairing persists after the initial setup.
+- Owner can attempt reconnection with one tap.
+- Driver can control location sharing.
+- GPS tracking works in supported background conditions.
+- Owner can view real location updates.
+- Internet is the primary communication method.
+- SMS fallback works where permitted and configured.
+- Offline location storage works.
+- Buffered locations synchronize after reconnection.
+- Owner can configure multiple destinations.
+- Owner can configure distance thresholds.
+- Owner receives arrival, departure and proximity alerts.
+- Driver receives no owner-side delivery alerts.
+- Driver receives minimal, quiet tracking notifications.
+- Owner can pause and resume individual vehicles.
+- SOS works through available communication channels.
+- Trip history and reports work.
+- Authorized-user access works.
+- All buttons and screens perform real operations.
+- Errors and offline states are handled correctly.
+- Security and consent requirements are enforced.
+
+## FINAL DEVELOPMENT INSTRUCTION
+
+Build this application as a real, integrated, production-minded Android application.
+
+Prioritize functionality, security, reliability, battery efficiency, privacy, and a professional user experience.
+
+Do not reduce the application to a simple GPS tracker.
+
+Do not remove any feature listed in this specification without explaining why and obtaining approval.
+
+When a requested feature is restricted by Android, Google Play policies, device hardware, carrier limitations, or unavailable services, explain the limitation and implement the best compliant alternative.
+
+Start by inspecting the current development environment and presenting the proposed architecture, technology choices, project structure, and implementation plan. Then begin Phase 1.
+
+**The ultimate objective is a dependable multi-vehicle tracking application in which an owner can securely monitor previously paired vehicles with minimal effort, while drivers retain control and receive no unnecessary delivery-related notifications.**
+
+# ADDITIONAL FEATURE: DRIVER LAUNCHER NAME, ICON AND APPEARANCE CUSTOMIZATION
+
+Implement a complete customization feature for Driver Mode.
+
+## 1. Custom application appearance
+
+Allow the driver to select from these interface themes:
+
+- Standard Smart Vehicle.
+- Notes-inspired theme.
+- Notepad-inspired theme.
+- Calculator-inspired theme.
+- Light mode.
+- Dark mode.
+
+Changing the theme should update the Driver Mode interface, including colours, typography, backgrounds, cards and navigation styling.
+
+## 2. Custom launcher name
+
+Allow the driver to choose a preferred launcher display name from supported, honest vehicle-tracking names, or enter a custom name.
+
+Examples:
+- Smart Vehicle.
+- My Tracker.
+- Vehicle Monitor.
+- Driver App.
+- Smart Tracker.
+
+Implement launcher label changes using Android-supported activity aliases or another appropriate Android mechanism.
+
+The selected launcher name should appear beneath the application icon where the Android launcher supports it.
+
+## 3. Custom launcher icon
+
+Provide multiple original icon designs for the application.
+
+Allow the driver to:
+- Select an icon.
+- Preview the selected icon.
+- Apply the icon.
+- Change it later.
+- Restore the default icon.
+
+Keep all icon designs associated with the actual Smart Vehicle Tracker application. Do not impersonate unrelated applications or use their exact branding.
+
+## 4. Behaviour when the driver opens the application
+
+Regardless of the selected launcher name, icon or appearance, opening the application must always launch the genuine Smart Vehicle Tracker Driver Mode.
+
+Display:
+- Assigned vehicle name.
+- Actual tracking status.
+- GPS status.
+- Internet status.
+- Battery percentage.
+- Last location update.
+- Start, Pause, Resume and Stop controls.
+- SOS button.
+
+Never display a fake notes page, calculator page or unrelated application interface instead of the actual tracking dashboard.
+
+## 5. Android identity and transparency
+
+The launcher customization must not change or conceal the application's actual identity in:
+- Android Settings.
+- App information.
+- Permission screens.
+- Location-sharing disclosures.
+- Foreground-service notifications.
+- Privacy and consent screens.
+
+Always identify the application truthfully as Smart Vehicle Tracker wherever Android requires its actual application identity.
+
+Do not hide active location sharing or bypass Android notification requirements.
+
+## 6. Saving customization
+
+Persist the driver's selected:
+- Launcher name.
+- Launcher icon.
+- Interface theme.
+
+Restore the saved preferences after:
+- Closing and reopening the app.
+- Restarting the phone.
+- Updating the application.
+
+Provide a Restore Default Appearance option.
+
+## 7. Tracking continuity
+
+Changing the launcher name, icon or theme must never:
+- Stop active GPS tracking.
+- Interrupt the foreground location service.
+- Remove device pairing.
+- Reset driver permissions.
+- Interrupt Firebase communication.
+- Interrupt SMS fallback.
+- Delete offline location records.
+- Change tracking schedules.
+- Affect SOS functionality.
+- Change owner notification settings.
+
+Apply launcher changes safely without restarting an active tracking session.
+
+## 8. Testing requirements
+
+Test:
+- Changing launcher names.
+- Changing launcher icons.
+- Switching interface themes.
+- Opening the application after customization.
+- Restarting the phone.
+- Updating the application.
+- Changing appearance during active tracking.
+- Verifying that Android Settings and permission screens retain the truthful application identity.
+
+Support launcher-specific limitations and provide a fallback if a device does not immediately refresh its launcher icon or name.
+
+**Final requirement:** The driver can personalize the launcher appearance and the actual Driver Mode interface, but opening the app must always show the genuine Smart Vehicle Tracker dashboard with accurate tracking information and transparent location-sharing status.
+# ADDITIONAL FEATURE: RAPIDO-STYLE LIVE VEHICLE TRACKING MAP
+
+Implement a professional, interactive live vehicle-tracking map in Owner Mode, inspired by the usability of Google Maps and Rapido.
+
+### 1. Live vehicle map
+- Display the actual vehicle location using GPS coordinates received from Driver Mode.
+- Automatically refresh the marker when new location updates arrive.
+- Animate marker movement smoothly without inventing intermediate positions.
+- Show vehicle direction, speed and GPS accuracy when available.
+- Display last location update time.
+- Clearly distinguish live, stale, offline and paused locations.
+
+### 2. Multiple vehicle map
+- Display multiple registered vehicles on one map.
+- Use individual markers for each vehicle.
+- Allow owners to select a vehicle.
+- Display vehicle name, driver, tracking status and last update.
+- Include a map/list toggle.
+- Provide a button to zoom to the selected vehicle.
+- Provide an option to show all vehicles.
+
+### 3. Route visualization
+- Display the vehicle's current position and selected destination.
+- Calculate a road route using a suitable routing service.
+- Draw the route on the map.
+- Show distance remaining.
+- Display estimated arrival time only when reliable routing data is available.
+- Update route information when the destination changes.
+
+### 4. Vehicle information panel
+When the owner selects a vehicle marker, display:
+- Vehicle name.
+- Driver name.
+- Current location.
+- Speed.
+- Battery.
+- Tracking status.
+- GPS accuracy.
+- Last update.
+- Destination.
+- Distance remaining.
+- ETA, if available.
+- Connect & Track button.
+
+### 5. Map controls
+Provide:
+- Zoom in/out.
+- Current map location.
+- Recenter vehicle.
+- Follow selected vehicle.
+- Show all vehicles.
+- Map/satellite view where supported.
+- Select destination.
+- Route visibility toggle.
+
+### 6. Offline map functionality
+- Support cached maps or properly licensed offline map packages.
+- Show the last received vehicle location.
+- Clearly label old locations.
+- Synchronize fresh locations when internet returns.
+- Do not claim offline live routing or traffic information unless implemented.
+
+### 7. Technical implementation
+Use Google Maps SDK or MapLibre with an appropriate routing service.
+
+Use actual GPS coordinates from the backend. Do not use simulated vehicle markers or hardcoded locations.
+
+The map must work with Firebase location updates and valid SMS fallback coordinates.
+
+Test map updates, multiple vehicles, route changes, stale locations, network loss and reconnection.
+
+The final map should provide a polished, intuitive experience similar to familiar ride-tracking applications.

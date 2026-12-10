@@ -1,0 +1,194 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and mode preferences (PII isolated to owner).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "preferredMode": { "type": "string", "enum": ["OWNER", "DRIVER"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "preferredMode", "createdAt", "updatedAt"]
+    },
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "Tracked vehicle record linking an owner, optional authorized admins/viewers, and a single paired driver device.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "plateOrTag": { "type": "string", "maxLength": 40 },
+        "driverId": { "type": "string", "maxLength": 128 },
+        "driverName": { "type": "string", "maxLength": 80 },
+        "driverPhone": { "type": "string", "maxLength": 32 },
+        "ownerPhone": { "type": "string", "maxLength": 32 },
+        "pairingStatus": { "type": "string", "enum": ["UNPAIRED", "PAIRED", "REVOKED"] },
+        "trackingStatus": { "type": "string", "enum": ["LIVE", "PAUSED", "STOPPED", "DISABLED"] },
+        "driverControlState": { "type": "string", "enum": ["ACTIVE", "PAUSED", "STOPPED", "REVOKED"] },
+        "ownerMonitoringPaused": { "type": "boolean" },
+        "activeDestinationId": { "type": "string", "maxLength": 128 },
+        "lastPairingCodeId": { "type": "string", "maxLength": 64 },
+        "updateIntervalSec": { "type": "number" },
+        "smsIntervalMin": { "type": "number" },
+        "reconnectRequestedAt": { "type": "number" },
+        "currentLocation": { "type": "object" },
+        "health": { "type": "object" },
+        "alertConfig": { "type": "object" },
+        "schedule": { "type": "object" },
+        "authorizedViewerUids": { "type": "array" },
+        "authorizedAdminUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "pairingStatus",
+        "trackingStatus",
+        "driverControlState",
+        "ownerMonitoringPaused",
+        "updateIntervalSec",
+        "smsIntervalMin",
+        "authorizedViewerUids",
+        "authorizedAdminUids",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PairingCode": {
+      "title": "PairingCode",
+      "description": "Time-limited, single-use secure code for pairing a driver smartphone to a specific vehicle.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "vehicleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ownerPhone": { "type": "string", "maxLength": 32 },
+        "expiresAt": { "type": "number" },
+        "used": { "type": "boolean" },
+        "usedByDriverId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "vehicleId", "vehicleName", "ownerId", "ownerName", "expiresAt", "used", "createdAt", "updatedAt"]
+    },
+    "Destination": {
+      "title": "Destination",
+      "description": "Owner-only dynamic destination and geofence configuration for a vehicle (strictly hidden from drivers).",
+      "type": "object",
+      "properties": {
+        "vehicleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "address": { "type": "string", "maxLength": 240 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "alertRadiusKm": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vehicleId", "ownerId", "name", "lat", "lng", "alertRadiusKm", "isActive", "createdAt", "updatedAt"]
+    },
+    "Trip": {
+      "title": "Trip",
+      "description": "Recorded vehicle journey session with bounded coordinate trail, distance, stops, and arrival/departure events.",
+      "type": "object",
+      "properties": {
+        "vehicleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driverId": { "type": "string", "maxLength": 128 },
+        "driverName": { "type": "string", "maxLength": 80 },
+        "vehicleName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "startTime": { "type": "number" },
+        "endTime": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED"] },
+        "distanceKm": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "stopsCount": { "type": "number" },
+        "destinationName": { "type": "string", "maxLength": 100 },
+        "communicationMethod": { "type": "string", "maxLength": 40 },
+        "points": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vehicleId", "ownerId", "vehicleName", "startTime", "status", "distanceKm", "durationSec", "stopsCount", "points", "createdAt", "updatedAt"]
+    },
+    "AuthorizedUserAccess": {
+      "title": "AuthorizedUserAccess",
+      "description": "Role-based access delegation record allowing Admin or Viewer access to a specific vehicle.",
+      "type": "object",
+      "properties": {
+        "vehicleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inviteEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["ADMIN", "VIEWER"] },
+        "status": { "type": "string", "enum": ["INVITED", "ACTIVE", "REVOKED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vehicleId", "ownerId", "inviteEmail", "role", "status", "createdAt", "updatedAt"]
+    },
+    "NotificationRecord": {
+      "title": "NotificationRecord",
+      "description": "Owner-side delivery, proximity, arrival, departure, health, and SOS alert log (drivers never read).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "destinationName": { "type": "string", "maxLength": 100 },
+        "type": {
+          "type": "string",
+          "enum": ["PROXIMITY", "ARRIVAL", "DEPARTURE", "SOS", "LOW_BATTERY", "CONNECTION_LOSS", "PAIRING", "SMS_IMPORT"]
+        },
+        "message": { "type": "string", "minLength": 1, "maxLength": 320 },
+        "distanceKm": { "type": "number" },
+        "channel": { "type": "string", "enum": ["PUSH", "SMS", "LOCAL"] },
+        "deliveryStatus": { "type": "string", "enum": ["LOCAL_DISPLAYED", "SUBMITTED", "ACCEPTED", "DELIVERED", "FAILED", "UNKNOWN"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "vehicleId", "vehicleName", "type", "message", "channel", "deliveryStatus", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and mode configuration (strictly owner-only read/write)."
+    },
+    "/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/Vehicle" },
+      "description": "Multi-vehicle tracking documents with live coordinates, health status, schedule, and RBAC arrays."
+    },
+    "/pairingCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/PairingCode" },
+      "description": "Time-limited pairing codes looked up by exact ID only (list prohibited)."
+    },
+    "/vehicles/{vehicleId}/destinations/{destinationId}": {
+      "schema": { "$ref": "#/entities/Destination" },
+      "description": "Owner-only dynamic destinations and alert radii (drivers denied)."
+    },
+    "/vehicles/{vehicleId}/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/Trip" },
+      "description": "Recorded journeys and route history for each vehicle."
+    },
+    "/vehicles/{vehicleId}/authorizedUsers/{accessId}": {
+      "schema": { "$ref": "#/entities/AuthorizedUserAccess" },
+      "description": "Invited Admin and Viewer access records for a vehicle."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationRecord" },
+      "description": "Owner-only alert history including proximity, arrival, departure, health, and driver SOS events."
+    }
+  }
+}
