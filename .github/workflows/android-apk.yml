@@ -46,12 +46,14 @@ jobs:
             exit 1
           fi
 
-      - name: Provision Google Services JSON for FCM (optional)
+      - name: Provision Google Services JSON for Native Auth & FCM
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+          elif [ ! -f android/app/google-services.json ]; then
+            echo "::warning::GOOGLE_SERVICES_JSON_BASE64 secret is not set. Native Android Google Sign-In (Credential Manager) and FCM require android/app/google-services.json."
           fi
 
       - name: Run unit tests & TypeScript lint

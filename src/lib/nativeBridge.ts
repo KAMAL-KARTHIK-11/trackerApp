@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import type { BackgroundGeolocationPlugin, Location as BgLocation } from '@capacitor-community/background-geolocation';
 import { ForegroundService } from '@capawesome-team/capacitor-android-foreground-service';
 import { Geolocation } from '@capacitor/geolocation';
@@ -253,11 +254,43 @@ export async function getNativeNetworkStatus(): Promise<boolean> {
   }
 }
 
+export async function signInWithNativeGoogleCredentialManager(): Promise<{
+  idToken: string;
+}> {
+  if (!isNativePlatform()) {
+    throw new Error('Native Google Credential Manager sign-in is only available in Capacitor native builds.');
+  }
+
+  const result = await FirebaseAuthentication.signInWithGoogle({
+    useCredentialManager: true,
+  });
+
+  const idToken = result.credential?.idToken;
+  if (!idToken) {
+    throw new Error(
+      'Native Google Sign-In completed without an ID token. Verify google-services.json, Web OAuth client ID (default_web_client_id), and SHA-1/SHA-256 fingerprints in Firebase Console.'
+    );
+  }
+
+  return { idToken };
+}
+
+export async function signOutNativeFirebase(): Promise<void> {
+  if (!isNativePlatform()) return;
+  try {
+    await FirebaseAuthentication.signOut();
+  } catch {
+    // Non-fatal if native session was already cleared
+  }
+}
+
 /**
  * Explicit catalog of features that require native Android implementation
  * beyond wrapping the web bundle in a Capacitor WebView.
  */
 export const NATIVE_ANDROID_REQUIREMENTS = {
+  googleSignIn:
+    '@capacitor-firebase/authentication (Android Credential Manager; requires android/app/google-services.json + SHA-1/SHA-256)',
   backgroundGps: '@capacitor-community/background-geolocation',
   foregroundService: '@capawesome-team/capacitor-android-foreground-service',
   locationPermissions: '@capacitor/geolocation',

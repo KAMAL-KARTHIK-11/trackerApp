@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
-import { signInWithPopup, type User } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  signInWithCredential,
+  signInWithPopup,
+  type User,
+} from 'firebase/auth';
 import {
   ArrowRight,
   Lock,
@@ -9,6 +14,10 @@ import {
   Truck,
 } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
+import {
+  isNativePlatform,
+  signInWithNativeGoogleCredentialManager,
+} from '../lib/nativeBridge';
 import type { OperatingMode } from '../types/tracker';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -24,12 +33,39 @@ export const AuthScreen: React.FC<AuthGateProps> = ({ onSignedIn }) => {
     setError(null);
     setLoading(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      if (isNativePlatform()) {
+        const { idToken } = await signInWithNativeGoogleCredentialManager();
+        const credential = GoogleAuthProvider.credential(idToken);
+        await signInWithCredential(auth, credential);
+      } else {
+        await signInWithPopup(auth, googleProvider);
+      }
       onSignedIn?.();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Sign-in failed.';
-      if (msg.includes('popup-closed-by-user')) {
+      const lower = msg.toLowerCase();
+      if (lower.includes('popup-closed-by-user')) {
         setError('Sign-in popup was closed before completing authentication.');
+      } else if (
+        lower.includes('cancel') ||
+        lower.includes('user_canceled') ||
+        lower.includes('getcredentialcancellationexception')
+      ) {
+        setError('Google Sign-In was canceled before completing authentication.');
+      } else if (
+        lower.includes('no credentials available') ||
+        lower.includes('nocredentialexception')
+      ) {
+        setError(
+          'No eligible Google account or credential found on this device. Ensure a Google account is signed in on Android and Firebase SHA-1/SHA-256 + google-services.json are configured.'
+        );
+      } else if (
+        lower.includes('default firebaseapp is not initialized') ||
+        lower.includes('will_be_overridden')
+      ) {
+        setError(
+          'Native Firebase Android configuration (google-services.json) is missing or incomplete in this APK build.'
+        );
       } else {
         setError(msg);
       }

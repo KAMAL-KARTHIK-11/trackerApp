@@ -6,6 +6,7 @@ import { OwnerWorkspace } from './components/owner/OwnerWorkspace';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { auth, testFirestoreConnection } from './lib/firebase';
 import { getUserProfile, upsertUserProfile } from './lib/firestoreService';
+import { signOutNativeFirebase } from './lib/nativeBridge';
 import { getOwnerDarkMode, saveOwnerDarkMode } from './lib/offlineStore';
 import type { OperatingMode, UserProfile } from './types/tracker';
 
@@ -103,6 +104,7 @@ export default function App() {
 
   const handleSignOut = async () => {
     await signOut(auth);
+    await signOutNativeFirebase();
     setMode(null);
     setProfile(null);
   };
