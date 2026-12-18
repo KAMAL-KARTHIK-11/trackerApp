@@ -19,7 +19,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -31,17 +30,22 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Install npm dependencies
-        run: npm ci
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit
+          fi
 
-      - name: Provision Firebase config from GitHub Secret
+      - name: Override Firebase config from GitHub Secret (optional)
         env:
           FIREBASE_APPLET_CONFIG_JSON: ${{ secrets.FIREBASE_APPLET_CONFIG_JSON }}
         run: |
           if [ -n "$FIREBASE_APPLET_CONFIG_JSON" ]; then
             printf '%s' "$FIREBASE_APPLET_CONFIG_JSON" > firebase-applet-config.json
           elif [ ! -f firebase-applet-config.json ]; then
-            echo "FIREBASE_APPLET_CONFIG_JSON secret not set; falling back to firebase-applet-config.example.json for CI check only."
-            cp firebase-applet-config.example.json firebase-applet-config.json
+            echo "::error::firebase-applet-config.json is missing and FIREBASE_APPLET_CONFIG_JSON secret is not set."
+            exit 1
           fi
 
       - name: Provision Google Services JSON for FCM (optional)
@@ -60,7 +64,9 @@ jobs:
       - name: Build Vite production assets & sync Capacitor Android
         env:
           VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
-        run: npm run cap:sync
+        run: |
+          npm run cap:sync
+          test -f android/capacitor-cordova-android-plugins/cordova.variables.gradle
 
       - name: Decode Android Release Keystore (if configured)
         id: keystore
@@ -95,7 +101,7 @@ jobs:
         if: always()
         run: |
           rm -f "${RUNNER_TEMP}/release.keystore"
-          rm -f firebase-applet-config.json android/app/google-services.json
+          rm -f android/app/google-services.json
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
