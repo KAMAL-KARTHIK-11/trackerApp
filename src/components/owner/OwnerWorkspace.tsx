@@ -64,6 +64,7 @@ import {
 import {
   computeVehicleStatus,
   evaluateGeofence,
+  evaluateVehicleHealthAlerts,
   formatDistance,
   formatLocationSource,
   formatRelativeTime,
@@ -76,12 +77,20 @@ import {
   getCachedOwnerVehicles,
   getCachedVehicleDestinations,
   getGeofenceStates,
+  getHealthAlertStates,
   getOwnerGlobalMute,
   getOwnerMonitoringPaused,
   saveGeofenceState,
+  saveHealthAlertState,
   saveOwnerGlobalMute,
   saveOwnerMonitoringPaused,
 } from '../../lib/offlineStore';
+import {
+  ensureOwnerAlertNotificationChannel,
+  isNativeAndroid,
+  requestNativeNotificationPermissions,
+  sendNativeLocalAlert,
+} from '../../lib/nativeBridge';
 import type {
   Destination,
   NotificationRecord,
@@ -144,6 +153,10 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
     Record<string, Destination[]>
   >({});
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
+  const [notificationsLoaded, setNotificationsLoaded] = useState(false);
+  const [healthCheckTick, setHealthCheckTick] = useState(() => Date.now());
+  const notificationsRef = useRef<NotificationRecord[]>([]);
+  notificationsRef.current = notifications;
 
   const [globalMuted, setGlobalMuted] = useState(getOwnerGlobalMute);
   const [globalMonitoringPaused, setGlobalMonitoringPaused] = useState(
@@ -202,8 +215,12 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
     }
   };
 
-  // Unlock mobile Web Audio on the owner's first tap so proximity alarms ring automatically
+  // Unlock mobile Web Audio on the owner's first tap + initialize Android alert channel on native builds
   useEffect(() => {
+    if (isNativeAndroid()) {
+      void ensureOwnerAlertNotificationChannel();
+      void requestNativeNotificationPermissions();
+    }
     const handleUnlock = () => unlockAlarmAudio();
     window.addEventListener('pointerdown', handleUnlock, { passive: true });
     window.addEventListener('keydown', handleUnlock, { passive: true });
@@ -353,6 +370,7 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
   useEffect(() => {
     if (!uid) return;
     seenNotifIdsRef.current = null;
+    setNotificationsLoaded(false);
     const unsub = onSnapshot(
       query(collection(db, 'notifications'), where('ownerId', '==', uid), limit(100)),
       (snap) => {
@@ -386,6 +404,7 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
         }
 
         setNotifications(list);
+        setNotificationsLoaded(true);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'notifications')
     );
@@ -435,16 +454,18 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
           distanceKm: ev.distanceKm,
         });
 
-        if (
-          !globalMuted &&
-          veh.alertConfig?.pushEnabled !== false &&
-          'Notification' in window &&
-          Notification.permission === 'granted'
-        ) {
-          new Notification(`NotePad — ${veh.displayName}`, {
-            body: ev.message,
-            icon: '/pwa-192x192.png',
-          });
+        if (!globalMuted && veh.alertConfig?.pushEnabled !== false) {
+          if (isNativeAndroid()) {
+            void sendNativeLocalAlert({
+              title: `Smart Vehicle Tracker — ${veh.displayName}`,
+              body: ev.message,
+            });
+          } else if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification(`NotePad — ${veh.displayName}`, {
+              body: ev.message,
+              icon: '/pwa-192x192.png',
+            });
+          }
         }
         if (veh.ownerId === uid && isOnline) {
           void createNotification({
@@ -465,6 +486,83 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
   }, [
     vehicles,
     destinationsByVehicle,
+    globalMonitoringPaused,
+    globalMuted,
+    uid,
+    isOnline,
+  ]);
+
+  // Periodic wall-clock tick so >3 minute location staleness triggers promptly even with no new snapshots
+  useEffect(() => {
+    if (globalMonitoringPaused || vehicles.length === 0) return;
+    const id = window.setInterval(() => {
+      setHealthCheckTick(Date.now());
+    }, 15_000);
+    return () => window.clearInterval(id);
+  }, [globalMonitoringPaused, vehicles.length]);
+
+  // Owner-only Low Battery (<= 15%) and Connection Loss (stale > 3m or driver offline) evaluator
+  useEffect(() => {
+    if (globalMonitoringPaused || vehicles.length === 0) return;
+    if (isOnline && !notificationsLoaded) return;
+
+    const now = Date.now();
+    const healthStates = getHealthAlertStates();
+
+    for (const veh of vehicles) {
+      if (veh.ownerId !== uid) continue;
+
+      const { nextState, events } = evaluateVehicleHealthAlerts(
+        veh,
+        healthStates[veh.id],
+        notificationsRef.current,
+        now,
+        { ownerOnline: isOnline }
+      );
+      saveHealthAlertState(veh.id, nextState);
+
+      if (events.length === 0) continue;
+
+      events.forEach((ev) => {
+        triggerOwnerAlarm({
+          vehicleId: veh.id,
+          vehicleName: veh.displayName,
+          type: ev.type,
+          message: ev.message,
+        });
+
+        if (!globalMuted && veh.alertConfig?.pushEnabled !== false) {
+          if (isNativeAndroid()) {
+            void sendNativeLocalAlert({
+              title: `Smart Vehicle Tracker — ${veh.displayName}`,
+              body: ev.message,
+            });
+          } else if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification(`NotePad — ${veh.displayName}`, {
+              body: ev.message,
+              icon: '/pwa-192x192.png',
+            });
+          }
+        }
+
+        if (isOnline) {
+          void createNotification({
+            ownerId: uid,
+            vehicleId: veh.id,
+            vehicleName: veh.displayName,
+            type: ev.type,
+            message: ev.message,
+            channel: veh.alertConfig?.smsEnabled ? 'SMS' : 'PUSH',
+            deliveryStatus: veh.alertConfig?.smsEnabled ? 'UNKNOWN' : 'LOCAL_DISPLAYED',
+          });
+        }
+        showToast(ev.message);
+      });
+    }
+  }, [
+    vehicles,
+    notificationsLoaded,
+    healthCheckTick,
     globalMonitoringPaused,
     globalMuted,
     uid,
@@ -1351,7 +1449,7 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
                     Owner Alert &amp; Notification History
                   </h2>
                   <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Delivery proximity, arrival, departure, SOS, and SMS import records. Drivers never have access to this feed.
+                    Delivery proximity, arrival, departure, low battery, connection loss, SOS, and SMS import records. Drivers never have access to this feed.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1411,11 +1509,13 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
                         <div className="flex items-center gap-2 flex-wrap">
                           <span
                             className={`text-xs font-bold ${
-                              n.type === 'SOS'
+                              n.type === 'SOS' || n.type === 'CONNECTION_LOSS'
                                 ? 'text-red-600 dark:text-red-400'
-                                : n.type === 'ARRIVAL'
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : 'text-[#0F2557] dark:text-blue-400'
+                                : n.type === 'LOW_BATTERY'
+                                  ? 'text-amber-700 dark:text-amber-400'
+                                  : n.type === 'ARRIVAL'
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-[#0F2557] dark:text-blue-400'
                             }`}
                           >
                             {n.type}
@@ -1738,7 +1838,7 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
             <div className="flex items-start gap-4">
               <div
                 className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 animate-pulse ${
-                  activeAlarm.type === 'SOS'
+                  activeAlarm.type === 'SOS' || activeAlarm.type === 'CONNECTION_LOSS'
                     ? 'bg-red-600 text-white'
                     : activeAlarm.type === 'ARRIVAL'
                       ? 'bg-emerald-600 text-white'
@@ -1755,7 +1855,11 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
                       ? 'Vehicle Arrival Alarm'
                       : activeAlarm.type === 'DEPARTURE'
                         ? 'Vehicle Departure Alert'
-                        : 'Proximity Range Alarm'}
+                        : activeAlarm.type === 'LOW_BATTERY'
+                          ? 'Low Battery Warning'
+                          : activeAlarm.type === 'CONNECTION_LOSS'
+                            ? 'Connection Loss Alert'
+                            : 'Proximity Range Alarm'}
                 </div>
                 <h3
                   id="owner-alarm-title"

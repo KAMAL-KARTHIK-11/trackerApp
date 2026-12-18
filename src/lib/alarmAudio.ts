@@ -3,7 +3,13 @@
  * Works 100% offline with zero external audio files.
  */
 
-export type AlarmUrgency = 'PROXIMITY' | 'ARRIVAL' | 'DEPARTURE' | 'SOS';
+export type AlarmUrgency =
+  | 'PROXIMITY'
+  | 'ARRIVAL'
+  | 'DEPARTURE'
+  | 'SOS'
+  | 'LOW_BATTERY'
+  | 'CONNECTION_LOSS';
 
 let audioCtx: AudioContext | null = null;
 let alarmIntervalId: number | null = null;
@@ -58,11 +64,16 @@ function playBeepSequence(urgency: AlarmUrgency): void {
               { freq: 880, start: 0.2, dur: 0.22 },
               { freq: 1046, start: 0.45, dur: 0.28 },
             ]
-          : [
-              { freq: 784, start: 0, dur: 0.18 },
-              { freq: 988, start: 0.22, dur: 0.24 },
-              { freq: 784, start: 0.52, dur: 0.18 },
-            ];
+          : urgency === 'LOW_BATTERY' || urgency === 'CONNECTION_LOSS'
+            ? [
+                { freq: 587, start: 0, dur: 0.2 },
+                { freq: 440, start: 0.24, dur: 0.26 },
+              ]
+            : [
+                { freq: 784, start: 0, dur: 0.18 },
+                { freq: 988, start: 0.22, dur: 0.24 },
+                { freq: 784, start: 0.52, dur: 0.18 },
+              ];
 
     for (const note of notes) {
       const osc = ctx.createOscillator();
@@ -90,7 +101,9 @@ function playBeepSequence(urgency: AlarmUrgency): void {
           ? [400, 120, 400, 120, 400]
           : urgency === 'ARRIVAL'
             ? [300, 140, 300, 140, 450]
-            : [250, 140, 250];
+            : urgency === 'LOW_BATTERY' || urgency === 'CONNECTION_LOSS'
+              ? [220, 150, 220]
+              : [250, 140, 250];
       navigator.vibrate(pattern);
     }
   } catch {

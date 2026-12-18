@@ -5,12 +5,13 @@ import {
   type OfflineQueuedLocation,
   type Vehicle,
 } from '../types/tracker';
-import type { GeofenceState } from './geo';
+import type { GeofenceState, HealthAlertState } from './geo';
 
 const KEYS = {
   OFFLINE_QUEUE: 'svt_offline_location_queue_v1',
   SEEN_SMS_IDS: 'svt_seen_sms_message_ids_v1',
   GEOFENCE_STATES: 'svt_geofence_states_v1',
+  HEALTH_ALERT_STATES: 'svt_health_alert_states_v1',
   DRIVER_APPEARANCE: 'svt_driver_appearance_v1',
   CACHED_VEHICLES: 'svt_cached_owner_vehicles_v1',
   CACHED_DESTINATIONS: 'svt_cached_owner_destinations_v1',
@@ -93,6 +94,22 @@ export function resetGeofenceState(vehicleId: string): void {
   const all = getGeofenceStates();
   delete all[vehicleId];
   safeWrite(KEYS.GEOFENCE_STATES, all);
+}
+
+export function getHealthAlertStates(): Record<string, HealthAlertState> {
+  return safeRead<Record<string, HealthAlertState>>(KEYS.HEALTH_ALERT_STATES, {});
+}
+
+export function saveHealthAlertState(vehicleId: string, state: HealthAlertState): void {
+  const all = getHealthAlertStates();
+  all[vehicleId] = state;
+  safeWrite(KEYS.HEALTH_ALERT_STATES, all);
+}
+
+export function resetHealthAlertState(vehicleId: string): void {
+  const all = getHealthAlertStates();
+  delete all[vehicleId];
+  safeWrite(KEYS.HEALTH_ALERT_STATES, all);
 }
 
 export function getDriverAppearance(): DriverAppearancePrefs {

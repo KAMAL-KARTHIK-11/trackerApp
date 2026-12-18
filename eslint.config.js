@@ -2,7 +2,7 @@ import firebaseRulesPlugin from '@firebase/eslint-plugin-security-rules';
 
 export default [
   {
-    ignores: ['dist/**/*', 'node_modules/**/*', '.gmp_cache/**/*'],
+    ignores: ['dist/**/*', 'dev-dist/**/*', 'android/**/*', 'node_modules/**/*', '.gmp_cache/**/*'],
   },
   firebaseRulesPlugin.configs['flat/recommended'],
 ];

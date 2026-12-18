@@ -59,6 +59,13 @@ import {
   savePairedVehicleHint,
 } from '../../lib/offlineStore';
 import {
+  checkAndRequestNativeLocationPermissions,
+  isNativeAndroid,
+  startNativeBackgroundLocationWatch,
+  stopNativeBackgroundLocationWatch,
+  type NativeBackgroundWatchHandle,
+} from '../../lib/nativeBridge';
+import {
   DEFAULT_DRIVER_APPEARANCE,
   type DriverAppearancePrefs,
   type DriverThemeId,
@@ -264,6 +271,7 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
 
   // Refs for GPS watcher and active trip recording (never reset when theme changes!)
   const watchIdRef = useRef<number | null>(null);
+  const nativeBgWatchRef = useRef<NativeBackgroundWatchHandle | null>(null);
   const lastUploadedAtRef = useRef<number>(0);
   const lastLocationRef = useRef<VehicleLocation | null>(null);
   const activeTripRef = useRef<{
@@ -432,11 +440,16 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOnline, pairedVehicle?.id]);
 
-  // Stop geolocation watcher helper
+  // Stop geolocation watcher helper (clears both web and native Android background watchers)
   const clearGpsWatch = () => {
     if (watchIdRef.current !== null && navigator.geolocation) {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
+    }
+    if (nativeBgWatchRef.current) {
+      const handle = nativeBgWatchRef.current;
+      nativeBgWatchRef.current = null;
+      void stopNativeBackgroundLocationWatch(handle);
     }
   };
 
@@ -444,9 +457,121 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
     return () => clearGpsWatch();
   }, []);
 
+  // Shared incoming GPS coordinate pipeline (used by both native Android background service and web geolocation)
+  const processIncomingLocation = (vehicle: Vehicle, nextLoc: VehicleLocation) => {
+    const now = Date.now();
+    const minIntervalMs = Math.max(5000, (vehicle.updateIntervalSec || 30) * 1000);
+
+    if (isImplausibleGpsJump(lastLocationRef.current, nextLoc)) {
+      return;
+    }
+
+    setLatestLocation(nextLoc);
+    setGpsStatus(nextLoc.accuracy > 120 ? 'WEAK' : 'ACTIVE');
+    setGpsError(null);
+
+    // Adaptive interval throttling (moving vs stationary)
+    const elapsed = now - lastUploadedAtRef.current;
+    const movedKm = lastLocationRef.current
+      ? haversineDistanceKm(
+          lastLocationRef.current.lat,
+          lastLocationRef.current.lng,
+          nextLoc.lat,
+          nextLoc.lng
+        )
+      : 999;
+
+    const shouldTransmit =
+      lastUploadedAtRef.current === 0 ||
+      elapsed >= minIntervalMs ||
+      (movedKm >= 0.05 && elapsed >= Math.min(minIntervalMs, 10_000));
+
+    if (!shouldTransmit) return;
+    lastUploadedAtRef.current = now;
+    lastLocationRef.current = nextLoc;
+
+    if (navigator.onLine) {
+      void pushDriverTelemetry({
+        vehicleId: vehicle.id,
+        location: nextLoc,
+        health: {
+          batteryLevel,
+          isCharging,
+          gpsStatus: nextLoc.accuracy > 120 ? 'WEAK' : 'ACTIVE',
+          internetStatus: 'ONLINE',
+          smsAvailable: true,
+          lastHeartbeatAt: now,
+        },
+      })
+        .then(() => setLastSyncAt(now))
+        .catch(() => {
+          const updated = enqueueOfflineLocation({
+            id: `q_${now}_${Math.random().toString(36).slice(2, 6)}`,
+            vehicleId: vehicle.id,
+            location: { ...nextLoc, source: 'STORED_OFFLINE' },
+            batteryLevel,
+            queuedAt: now,
+          });
+          setOfflineQueue(updated);
+        });
+
+      if (activeTripRef.current) {
+        const trip = activeTripRef.current;
+        const prevPt = trip.points[trip.points.length - 1];
+        if (prevPt) {
+          const segKm = haversineDistanceKm(prevPt.lat, prevPt.lng, nextLoc.lat, nextLoc.lng);
+          if (segKm >= 0.015) {
+            trip.distanceKm += segKm;
+          } else if (nextLoc.speed != null && nextLoc.speed < 2) {
+            trip.stopsCount += 1;
+          }
+        }
+        trip.points = [
+          ...trip.points,
+          {
+            lat: nextLoc.lat,
+            lng: nextLoc.lng,
+            ts: nextLoc.timestamp,
+            speed: nextLoc.speed ?? null,
+            accuracy: nextLoc.accuracy,
+          },
+        ].slice(-150);
+
+        void updateActiveTrip({
+          vehicleId: vehicle.id,
+          tripId: trip.tripId,
+          points: trip.points,
+          distanceKm: trip.distanceKm,
+          durationSec: (now - trip.startTime) / 1000,
+          stopsCount: trip.stopsCount,
+          communicationMethod: 'Firebase Internet',
+        });
+      }
+    } else {
+      // Offline: store locally for automatic sync once connectivity returns
+      const updated = enqueueOfflineLocation({
+        id: `q_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        vehicleId: vehicle.id,
+        location: { ...nextLoc, source: 'STORED_OFFLINE' },
+        batteryLevel,
+        queuedAt: now,
+      });
+      setOfflineQueue(updated);
+    }
+  };
+
   // Live GPS Telemetry Engine (Strictly controlled by driver consent)
   const beginGpsWatch = async (vehicle: Vehicle, resumeExistingTrip: boolean) => {
-    if (!navigator.geolocation) {
+    const runningNativeAndroid = isNativeAndroid();
+
+    if (runningNativeAndroid) {
+      const perm = await checkAndRequestNativeLocationPermissions();
+      if (!perm.granted) {
+        setGpsStatus('DENIED');
+        setGpsError(perm.message || 'Location permission denied.');
+        return;
+      }
+    } else if (!navigator.geolocation) {
       setGpsStatus('UNAVAILABLE');
       setGpsError('Geolocation API is unavailable on this device/browser.');
       return;
@@ -490,7 +615,36 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
     }
 
     clearGpsWatch();
-    const minIntervalMs = Math.max(5000, (vehicle.updateIntervalSec || 30) * 1000);
+
+    if (runningNativeAndroid) {
+      try {
+        nativeBgWatchRef.current = await startNativeBackgroundLocationWatch({
+          vehicleName: vehicle.displayName,
+          distanceFilterMeters: 15,
+          onLocation: (nextLoc) => processIncomingLocation(vehicle, nextLoc),
+          onError: (code, msg) => {
+            if (code === 'NOT_AUTHORIZED') {
+              setGpsStatus('DENIED');
+              setGpsError('Background location permission denied. Enable "Allow all the time" in Android Settings.');
+              clearGpsWatch();
+              setIsTrackingActive(false);
+            } else {
+              setGpsStatus('UNAVAILABLE');
+              setGpsError(`Native GPS signal unavailable: ${msg}`);
+            }
+          },
+        });
+        return;
+      } catch (err: unknown) {
+        console.warn('Native background geolocation failed, falling back to foreground geolocation:', err);
+      }
+    }
+
+    if (!navigator.geolocation) {
+      setGpsStatus('UNAVAILABLE');
+      setGpsError('Geolocation API is unavailable on this device/browser.');
+      return;
+    }
 
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
@@ -514,103 +668,7 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
           timestamp: pos.timestamp || now,
           source,
         };
-
-        if (isImplausibleGpsJump(lastLocationRef.current, nextLoc)) {
-          return;
-        }
-
-        setLatestLocation(nextLoc);
-        setGpsStatus(pos.coords.accuracy > 120 ? 'WEAK' : 'ACTIVE');
-        setGpsError(null);
-
-        // Adaptive interval throttling (moving vs stationary)
-        const elapsed = now - lastUploadedAtRef.current;
-        const movedKm = lastLocationRef.current
-          ? haversineDistanceKm(
-              lastLocationRef.current.lat,
-              lastLocationRef.current.lng,
-              nextLoc.lat,
-              nextLoc.lng
-            )
-          : 999;
-
-        const shouldTransmit =
-          lastUploadedAtRef.current === 0 ||
-          elapsed >= minIntervalMs ||
-          (movedKm >= 0.05 && elapsed >= Math.min(minIntervalMs, 10_000));
-
-        if (!shouldTransmit) return;
-        lastUploadedAtRef.current = now;
-        lastLocationRef.current = nextLoc;
-
-        if (navigator.onLine) {
-          void pushDriverTelemetry({
-            vehicleId: vehicle.id,
-            location: nextLoc,
-            health: {
-              batteryLevel,
-              isCharging,
-              gpsStatus: pos.coords.accuracy > 120 ? 'WEAK' : 'ACTIVE',
-              internetStatus: 'ONLINE',
-              smsAvailable: true,
-              lastHeartbeatAt: now,
-            },
-          })
-            .then(() => setLastSyncAt(now))
-            .catch(() => {
-              const updated = enqueueOfflineLocation({
-                id: `q_${now}_${Math.random().toString(36).slice(2, 6)}`,
-                vehicleId: vehicle.id,
-                location: { ...nextLoc, source: 'STORED_OFFLINE' },
-                batteryLevel,
-                queuedAt: now,
-              });
-              setOfflineQueue(updated);
-            });
-
-          if (activeTripRef.current) {
-            const trip = activeTripRef.current;
-            const prevPt = trip.points[trip.points.length - 1];
-            if (prevPt) {
-              const segKm = haversineDistanceKm(prevPt.lat, prevPt.lng, nextLoc.lat, nextLoc.lng);
-              if (segKm >= 0.015) {
-                trip.distanceKm += segKm;
-              } else if (speedKmh !== null && speedKmh < 2) {
-                trip.stopsCount += 1;
-              }
-            }
-            trip.points = [
-              ...trip.points,
-              {
-                lat: nextLoc.lat,
-                lng: nextLoc.lng,
-                ts: nextLoc.timestamp,
-                speed: nextLoc.speed ?? null,
-                accuracy: nextLoc.accuracy,
-              },
-            ].slice(-150);
-
-            void updateActiveTrip({
-              vehicleId: vehicle.id,
-              tripId: trip.tripId,
-              points: trip.points,
-              distanceKm: trip.distanceKm,
-              durationSec: (now - trip.startTime) / 1000,
-              stopsCount: trip.stopsCount,
-              communicationMethod: 'Firebase Internet',
-            });
-          }
-        } else {
-          // Offline: store locally for automatic sync once connectivity returns
-          const updated = enqueueOfflineLocation({
-            id: `q_${now}_${Math.random().toString(36).slice(2, 6)}`,
-            vehicleId: vehicle.id,
-            location: { ...nextLoc, source: 'STORED_OFFLINE' },
-            batteryLevel,
-            queuedAt: now,
-          });
-          setOfflineQueue(updated);
-        }
+        processIncomingLocation(vehicle, nextLoc);
       },
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {

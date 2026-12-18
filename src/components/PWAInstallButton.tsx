@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { isNativePlatform } from '../lib/nativeBridge';
 
 interface Props {
   compact?: boolean;
@@ -10,7 +11,7 @@ export const PWAInstallButton: React.FC<Props> = ({ compact = false }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
 
-  if (isInstalled) {
+  if (isInstalled || isNativePlatform()) {
     return null;
   }
 

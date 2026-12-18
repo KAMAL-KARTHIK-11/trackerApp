@@ -2,7 +2,25 @@ node_modules/
 build/
 dist/
 coverage/
+dev-dist/
 .DS_Store
 *.log
 .env*
 !.env.example
+
+# Firebase & API Secrets (inject via CI secrets / local untracked files)
+firebase-applet-config.json
+firebase-service-account*.json
+android/app/google-services.json
+
+# Android Signing & Build Outputs
+*.jks
+*.keystore
+keystore.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/app/release/
+android/app/src/main/assets/public/
+android/capacitor-cordova-android-plugins/
+android/local.properties
