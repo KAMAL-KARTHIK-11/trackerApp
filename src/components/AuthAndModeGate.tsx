@@ -14,6 +14,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
+import { getFriendlyErrorMessage } from '../lib/errors';
 import {
   isNativePlatform,
   signInWithNativeGoogleCredentialManager,
@@ -71,7 +72,7 @@ export const AuthScreen: React.FC<AuthGateProps> = ({ onSignedIn }) => {
           'Native Firebase Android configuration (google-services.json) is missing or incomplete in this APK build.'
         );
       } else {
-        setError(msg);
+        setError(getFriendlyErrorMessage(err, 'Unable to sign in with Google. Please try again.'));
       }
     } finally {
       setLoading(false);
@@ -181,7 +182,7 @@ export const AuthScreen: React.FC<AuthGateProps> = ({ onSignedIn }) => {
 interface ModeSelectionProps {
   user: User;
   phone: string;
-  onSelectMode: (mode: OperatingMode, phone: string) => Promise<void>;
+  onSelectMode: (mode: OperatingMode, phone: string, displayName?: string) => Promise<void>;
   onSignOut: () => void;
 }
 
@@ -191,13 +192,18 @@ export const ModeSelectionScreen: React.FC<ModeSelectionProps> = ({
   onSelectMode,
   onSignOut,
 }) => {
+  const [displayName, setDisplayName] = useState(user.displayName || '');
   const [phone, setPhone] = useState(initialPhone);
   const [savingMode, setSavingMode] = useState<OperatingMode | null>(null);
+  const [modeError, setModeError] = useState<string | null>(null);
 
   const choose = async (mode: OperatingMode) => {
+    setModeError(null);
     setSavingMode(mode);
     try {
-      await onSelectMode(mode, phone.trim());
+      await onSelectMode(mode, phone.trim(), displayName.trim() || user.displayName || 'User');
+    } catch (err) {
+      setModeError(getFriendlyErrorMessage(err, 'Unable to save your profile. Please try again.'));
     } finally {
       setSavingMode(null);
     }
@@ -233,22 +239,48 @@ export const ModeSelectionScreen: React.FC<ModeSelectionProps> = ({
           </p>
         </div>
 
-        <div className="mt-6 max-w-md">
-          <label
-            htmlFor="user-phone"
-            className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-          >
-            Mobile Number (optional — used for SMS fallback alerts)
-          </label>
-          <input
-            id="user-phone"
-            type="tel"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="+91 98765 43210"
-            className="mt-1.5 w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0F2557]"
-          />
+        <div className="mt-6 max-w-2xl grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label
+              htmlFor="user-display-name"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+            >
+              Your Full Name
+            </label>
+            <input
+              id="user-display-name"
+              type="text"
+              maxLength={100}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder="Enter your name"
+              className="mt-1.5 w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0F2557]"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="user-phone"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+            >
+              Mobile Number (optional — SMS fallback)
+            </label>
+            <input
+              id="user-phone"
+              type="tel"
+              maxLength={32}
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+91 98765 43210"
+              className="mt-1.5 w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0F2557]"
+            />
+          </div>
         </div>
+
+        {modeError && (
+          <div className="mt-4 max-w-2xl rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-xs text-red-700 dark:text-red-300">
+            {modeError}
+          </div>
+        )}
 
         <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Owner Mode Card */}

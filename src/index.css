@@ -13,14 +13,14 @@
     --app-safe-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
   }
 
-  html,
-  body {
-    overflow-x: hidden;
-    overscroll-behavior-y: none;
+  html {
+    overflow-x: clip;
   }
 
   body {
+    min-height: 100dvh;
     font-family: var(--font-sans);
+    -webkit-overflow-scrolling: touch;
   }
 
   code,
@@ -28,6 +28,18 @@
   .font-mono {
     font-family: var(--font-mono);
   }
+}
+
+/* Smooth one-finger vertical scrolling for modal bodies and horizontal chip bars */
+.modal-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.scroll-x-touch {
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
 }
 
 .tabular-nums {

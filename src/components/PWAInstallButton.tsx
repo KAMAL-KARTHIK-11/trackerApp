@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { isNativePlatform } from '../lib/nativeBridge';
 
 interface Props {
@@ -10,6 +11,8 @@ interface Props {
 export const PWAInstallButton: React.FC<Props> = ({ compact = false }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
+
+  useBodyScrollLock(showGuide);
 
   if (isInstalled || isNativePlatform()) {
     return null;
@@ -44,8 +47,8 @@ export const PWAInstallButton: React.FC<Props> = ({ compact = false }) => {
       </button>
 
       {showGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-safe overflow-y-auto">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl my-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-safe overflow-y-auto modal-scroll">
+          <div className="w-full max-w-md max-h-[calc(100dvh-2rem-var(--app-safe-top)-var(--app-safe-bottom))] overflow-y-auto modal-scroll rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl my-auto">
             <div className="flex items-center justify-between gap-4">
               <h3 className="text-lg font-bold text-slate-900 dark:text-white">
                 Install NotePad

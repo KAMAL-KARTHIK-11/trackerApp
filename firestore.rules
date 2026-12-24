@@ -24,7 +24,9 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerified() && request.auth.token.email == 'kamalkarthikjadi@gmail.com';
+      // Universal multi-user mode: no hardcoded personal email bypass.
+      // Every owner and driver is authorized strictly by their Firebase Auth UID.
+      return false;
     }
 
     function isValidId(id) {
@@ -410,6 +412,7 @@ service cloud.firestore {
             && isValidId(incoming().lastPairingCodeId)
             && exists(/databases/$(database)/documents/pairingCodes/$(incoming().lastPairingCodeId))
             && get(/databases/$(database)/documents/pairingCodes/$(incoming().lastPairingCodeId)).data.vehicleId == vehicleId
+            && get(/databases/$(database)/documents/pairingCodes/$(incoming().lastPairingCodeId)).data.ownerId == existing().ownerId
             && get(/databases/$(database)/documents/pairingCodes/$(incoming().lastPairingCodeId)).data.used == false
             && get(/databases/$(database)/documents/pairingCodes/$(incoming().lastPairingCodeId)).data.expiresAt > request.time.toMillis()
             && getAfter(/databases/$(database)/documents/pairingCodes/$(incoming().lastPairingCodeId)).data.used == true

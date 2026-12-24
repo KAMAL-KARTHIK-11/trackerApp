@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
+import { getFriendlyErrorMessage } from '../../lib/errors';
 import type { Vehicle } from '../../types/tracker';
 
 interface VehicleFormModalProps {
@@ -42,6 +44,8 @@ export const VehicleFormModal: React.FC<VehicleFormModalProps> = ({
   const [smsIntervalMin, setSmsIntervalMin] = useState(5);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useBodyScrollLock(open);
 
   useEffect(() => {
     if (!open) return;
@@ -87,7 +91,7 @@ export const VehicleFormModal: React.FC<VehicleFormModalProps> = ({
       });
       onClose();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Unable to save vehicle.');
+      setError(getFriendlyErrorMessage(err, 'Unable to save vehicle. Please check your connection and try again.'));
     } finally {
       setSaving(false);
     }
@@ -95,11 +99,11 @@ export const VehicleFormModal: React.FC<VehicleFormModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-safe overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-safe overflow-y-auto modal-scroll"
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl max-h-[calc(100dvh-2rem-var(--app-safe-top)-var(--app-safe-bottom))] overflow-y-auto my-auto">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-xl max-h-[calc(100dvh-2rem-var(--app-safe-top)-var(--app-safe-bottom))] overflow-y-auto modal-scroll my-auto">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h3 className="text-lg font-bold text-slate-900 dark:text-white">

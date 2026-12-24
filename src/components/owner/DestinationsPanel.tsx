@@ -15,6 +15,7 @@ import {
   updateVehicleAlertConfig,
 } from '../../lib/firestoreService';
 import { formatDistance, haversineDistanceKm } from '../../lib/geo';
+import { getFriendlyErrorMessage } from '../../lib/errors';
 import { resetGeofenceState } from '../../lib/offlineStore';
 import {
   DEFAULT_ALERT_CONFIG,
@@ -152,22 +153,30 @@ export const DestinationsPanel: React.FC<DestinationsPanelProps> = ({
       onToast(editingId ? 'Destination updated and geofence reset.' : 'Destination saved and set active.');
       resetForm();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to save destination.');
+      setError(getFriendlyErrorMessage(err, 'Failed to save destination.'));
     } finally {
       setSaving(false);
     }
   };
 
   const handleActivate = async (dest: Destination) => {
-    await setActiveDestination(vehicle.id, dest.id);
-    resetGeofenceState(vehicle.id);
-    onToast(`Active destination changed to ${dest.name}. Alert state reset.`);
+    try {
+      await setActiveDestination(vehicle.id, dest.id);
+      resetGeofenceState(vehicle.id);
+      onToast(`Active destination changed to ${dest.name}. Alert state reset.`);
+    } catch (err: unknown) {
+      setError(getFriendlyErrorMessage(err, 'Failed to change active destination.'));
+    }
   };
 
   const handleDelete = async (dest: Destination) => {
-    await deleteDestination(vehicle.id, dest.id, vehicle.activeDestinationId === dest.id);
-    resetGeofenceState(vehicle.id);
-    onToast(`Removed destination ${dest.name}.`);
+    try {
+      await deleteDestination(vehicle.id, dest.id, vehicle.activeDestinationId === dest.id);
+      resetGeofenceState(vehicle.id);
+      onToast(`Removed destination ${dest.name}.`);
+    } catch (err: unknown) {
+      setError(getFriendlyErrorMessage(err, 'Failed to remove destination.'));
+    }
   };
 
   const toggleAlertFlag = async (key: keyof VehicleAlertConfig) => {
@@ -176,8 +185,12 @@ export const DestinationsPanel: React.FC<DestinationsPanelProps> = ({
       ...alertConfig,
       [key]: !alertConfig[key],
     };
-    await updateVehicleAlertConfig(vehicle.id, next);
-    onToast('Alert preferences updated.');
+    try {
+      await updateVehicleAlertConfig(vehicle.id, next);
+      onToast('Alert preferences updated.');
+    } catch (err: unknown) {
+      onToast(getFriendlyErrorMessage(err, 'Failed to update alert preferences.'));
+    }
   };
 
   const toggleThreshold = async (km: number) => {
@@ -189,11 +202,15 @@ export const DestinationsPanel: React.FC<DestinationsPanelProps> = ({
       set.add(km);
     }
     const sorted = Array.from(set).sort((a, b) => b - a);
-    await updateVehicleAlertConfig(vehicle.id, {
-      ...alertConfig,
-      thresholdsKm: sorted,
-    });
-    onToast('Proximity thresholds saved.');
+    try {
+      await updateVehicleAlertConfig(vehicle.id, {
+        ...alertConfig,
+        thresholdsKm: sorted,
+      });
+      onToast('Proximity thresholds saved.');
+    } catch (err: unknown) {
+      onToast(getFriendlyErrorMessage(err, 'Failed to update proximity thresholds.'));
+    }
   };
 
   return (

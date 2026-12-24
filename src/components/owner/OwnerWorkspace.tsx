@@ -48,6 +48,8 @@ import {
   type AlarmUrgency,
 } from '../../lib/alarmAudio';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
+import { getFriendlyErrorMessage } from '../../lib/errors';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import {
   applyMasterControlToVehicles,
   createNotification,
@@ -195,6 +197,8 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
     distanceKm?: number | null;
     triggeredAt: number;
   } | null>(null);
+
+  useBodyScrollLock(Boolean(activeAlarm));
 
   const dismissOwnerAlarm = () => {
     stopOwnerAlarm();
@@ -641,6 +645,8 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
     try {
       await confirmState.onConfirm();
       setConfirmState(null);
+    } catch (err: unknown) {
+      showToast(getFriendlyErrorMessage(err, 'Action could not be completed. Please try again.'));
     } finally {
       setConfirmBusy(false);
     }
@@ -673,12 +679,16 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
       setPairingVehicle(v);
       return;
     }
-    await requestOneTapConnectAndTrack(v.id);
-    setSelectedVehicleId(v.id);
-    setActiveTab('map');
-    showToast(
-      `Connection check sent to ${v.displayName}. Tracking resumes if driver consent and permissions allow.`
-    );
+    try {
+      await requestOneTapConnectAndTrack(v.id);
+      setSelectedVehicleId(v.id);
+      setActiveTab('map');
+      showToast(
+        `Connection check sent to ${v.displayName}. Tracking resumes if driver consent and permissions allow.`
+      );
+    } catch (err: unknown) {
+      showToast(getFriendlyErrorMessage(err, 'Could not send connection check. Please try again.'));
+    }
   };
 
   const navItems: Array<{
@@ -853,7 +863,7 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
           {/* Vehicle Selector Strip for Vehicle-Specific Tabs */}
           {vehicles.length > 0 &&
             ['destinations', 'health', 'users'].includes(activeTab) && (
-              <div className="flex items-center gap-2 overflow-x-auto pb-1 no-print">
+              <div className="flex items-center gap-2 overflow-x-auto scroll-x-touch pb-1 no-print">
                 {vehicles.map((v) => {
                   const st = getStatusDisplay(computeVehicleStatus(v));
                   const isSel = v.id === selectedVehicle?.id;
@@ -1849,12 +1859,12 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
       {/* Active Proximity / Arrival / SOS Owner Alert Alarm Modal */}
       {activeAlarm && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-safe overflow-y-auto no-print"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-safe overflow-y-auto modal-scroll no-print"
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="owner-alarm-title"
         >
-          <div className="w-full max-w-md rounded-2xl border-2 border-amber-400 dark:border-amber-500 bg-white dark:bg-slate-900 p-6 shadow-2xl">
+          <div className="w-full max-w-md max-h-[calc(100dvh-2rem-var(--app-safe-top)-var(--app-safe-bottom))] overflow-y-auto modal-scroll rounded-2xl border-2 border-amber-400 dark:border-amber-500 bg-white dark:bg-slate-900 p-6 shadow-2xl my-auto">
             <div className="flex items-start gap-4">
               <div
                 className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 animate-pulse ${

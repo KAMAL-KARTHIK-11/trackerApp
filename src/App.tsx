@@ -76,12 +76,16 @@ export default function App() {
     return unsub;
   }, []);
 
-  const handleSelectMode = async (chosenMode: OperatingMode, phone: string) => {
+  const handleSelectMode = async (
+    chosenMode: OperatingMode,
+    phone: string,
+    customDisplayName?: string
+  ) => {
     if (!user) return;
     await upsertUserProfile({
       uid: user.uid,
       email: user.email || '',
-      displayName: user.displayName || 'User',
+      displayName: customDisplayName?.trim() || user.displayName || 'User',
       phone,
       preferredMode: chosenMode,
     });

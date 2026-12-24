@@ -710,7 +710,7 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
       {/* Compact Vehicle Switcher & Owner Actions Bar */}
       {(vehicles.length > 0 || onRelocateOwnerPosition) && (
         <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 py-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto min-w-0 flex-1 py-0.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto scroll-x-touch min-w-0 flex-1 py-0.5">
             {vehicles.length === 0 ? (
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
                 No vehicles registered yet

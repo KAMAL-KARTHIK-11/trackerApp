@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2, MessageSquareText, ShieldAlert, X } from 'lucide-react';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
+import { getFriendlyErrorMessage } from '../../lib/errors';
 import { applySmsLocationToVehicle, createNotification } from '../../lib/firestoreService';
 import {
   evaluateGeofence,
@@ -47,6 +49,8 @@ export const SmsImportModal: React.FC<SmsImportModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [resultSummary, setResultSummary] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
+
+  useBodyScrollLock(open);
 
   if (!open) return null;
 
@@ -152,7 +156,7 @@ export const SmsImportModal: React.FC<SmsImportModalProps> = ({
       setRawSms('');
       onToast(`SMS location applied to ${vehicle.displayName}.`);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to process SMS location.');
+      setError(getFriendlyErrorMessage(err, 'Unable to process SMS coordinates. Please try again.'));
     } finally {
       setProcessing(false);
     }
@@ -160,11 +164,11 @@ export const SmsImportModal: React.FC<SmsImportModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-safe overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-safe overflow-y-auto modal-scroll"
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl max-h-[calc(100dvh-2rem-var(--app-safe-top)-var(--app-safe-bottom))] overflow-y-auto my-auto">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-xl max-h-[calc(100dvh-2rem-var(--app-safe-top)-var(--app-safe-bottom))] overflow-y-auto modal-scroll my-auto">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#0F2557] text-white flex items-center justify-center shrink-0">

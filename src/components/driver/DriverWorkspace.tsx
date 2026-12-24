@@ -33,6 +33,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
+import { getFriendlyErrorMessage } from '../../lib/errors';
 import {
   claimPairingCodeAtomic,
   createNotification,
@@ -784,7 +785,7 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
         setLookedUpCode(found);
       }
     } catch (err: unknown) {
-      setPairingError(err instanceof Error ? err.message : 'Unable to verify pairing code.');
+      setPairingError(getFriendlyErrorMessage(err, 'Unable to verify pairing code.'));
     } finally {
       setPairingBusy(false);
     }
@@ -806,7 +807,12 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
       setConsentChecked(false);
       showToast(`Paired securely with ${lookedUpCode.vehicleName}.`);
     } catch (err: unknown) {
-      setPairingError(err instanceof Error ? err.message : 'Pairing failed.');
+      setPairingError(
+        getFriendlyErrorMessage(
+          err,
+          'Unable to complete pairing. Check that the code is valid, unused, and unexpired.'
+        )
+      );
     } finally {
       setPairingBusy(false);
     }
@@ -930,7 +936,7 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
 
       <main className="flex-1 w-full max-w-4xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6 pb-[calc(2.5rem+var(--app-safe-bottom))]">
         {/* Driver Sub-Navigation */}
-        <div className="flex items-center gap-2 overflow-x-auto">
+        <div className="flex items-center gap-2 overflow-x-auto scroll-x-touch">
           {(
             [
               { id: 'dashboard', label: 'Tracking Dashboard', icon: Navigation },

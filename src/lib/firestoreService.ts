@@ -7,6 +7,7 @@ import {
   limit,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -386,10 +387,12 @@ export async function createPairingCode(params: {
   vehicle: Vehicle;
   ownerName: string;
   ownerPhone?: string;
+  expiryMinutes?: number;
 }): Promise<PairingCode> {
   const code = generateSecureCode();
   const codeId = code.replace(/[^A-Z0-9]/g, '');
-  const expiresAt = Date.now() + 15 * 60 * 1000; // 15-minute expiry
+  const safeMins = Math.min(60, Math.max(5, Math.round(params.expiryMinutes ?? 15)));
+  const expiresAt = Date.now() + safeMins * 60 * 1000;
   const path = `pairingCodes/${codeId}`;
 
   try {
@@ -423,6 +426,21 @@ export async function createPairingCode(params: {
   }
 }
 
+export async function revokePairingCode(codeId: string): Promise<void> {
+  const normalized = codeId.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (normalized.length < 6) return;
+  const path = `pairingCodes/${normalized}`;
+  try {
+    await updateDoc(doc(db, 'pairingCodes', normalized), {
+      used: true,
+      expiresAt: Date.now() - 1000,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function lookupPairingCode(rawCode: string): Promise<PairingCode | null> {
   const normalized = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (normalized.length < 6) return null;
@@ -443,32 +461,67 @@ export async function claimPairingCodeAtomic(params: {
   driverPhone?: string;
 }): Promise<void> {
   const { pairingCode, driverUid, driverName, driverPhone } = params;
-  const path = `vehicles/${pairingCode.vehicleId}`;
+  const codeId = pairingCode.id.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const codePath = `pairingCodes/${codeId}`;
+  const vehiclePath = `vehicles/${pairingCode.vehicleId}`;
+
   try {
-    const batch = writeBatch(db);
-    const codeRef = doc(db, 'pairingCodes', pairingCode.id);
-    const vehicleRef = doc(db, 'vehicles', pairingCode.vehicleId);
+    await runTransaction(db, async (tx) => {
+      const codeRef = doc(db, 'pairingCodes', codeId);
+      const vehicleRef = doc(db, 'vehicles', pairingCode.vehicleId);
 
-    batch.update(codeRef, {
-      used: true,
-      usedByDriverId: driverUid,
-      updatedAt: serverTimestamp(),
+      // Only read pairingCode inside the transaction — drivers are intentionally denied
+      // read access to unpaired vehicle documents until pairing completes atomically.
+      const codeSnap = await tx.get(codeRef);
+      if (!codeSnap.exists()) {
+        throw new Error('Pairing code not found. Please request a new code from the vehicle owner.');
+      }
+
+      const freshCode = codeSnap.data() as Omit<PairingCode, 'id'>;
+      if (freshCode.used) {
+        throw new Error('This pairing code has already been used or revoked.');
+      }
+      if (freshCode.expiresAt <= Date.now()) {
+        throw new Error('This pairing code has expired. Please ask the vehicle owner for a new code.');
+      }
+      if (freshCode.vehicleId !== pairingCode.vehicleId) {
+        throw new Error('Pairing code does not match the assigned vehicle.');
+      }
+
+      tx.update(codeRef, {
+        used: true,
+        usedByDriverId: driverUid,
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.update(vehicleRef, {
+        driverId: driverUid,
+        driverName: clampStr(driverName, 80) || 'Driver',
+        driverPhone: clampStr(driverPhone, 32),
+        pairingStatus: 'PAIRED',
+        driverControlState: 'ACTIVE',
+        trackingStatus: 'STOPPED',
+        lastPairingCodeId: codeId,
+        updatedAt: serverTimestamp(),
+      });
     });
+  } catch (error) {
+    // Re-throw clear domain validation messages directly; wrap Firestore errors with diagnostics.
+    if (
+      error instanceof Error &&
+      (error.message.includes('Pairing code not found') ||
+        error.message.includes('already been used') ||
+        error.message.includes('has expired') ||
+        error.message.includes('does not match'))
+    ) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `${codePath} + ${vehiclePath}`);
+  }
 
-    batch.update(vehicleRef, {
-      driverId: driverUid,
-      driverName: clampStr(driverName, 80) || 'Driver',
-      driverPhone: clampStr(driverPhone, 32),
-      pairingStatus: 'PAIRED',
-      driverControlState: 'ACTIVE',
-      trackingStatus: 'STOPPED',
-      lastPairingCodeId: pairingCode.id,
-      updatedAt: serverTimestamp(),
-    });
-
-    await batch.commit();
-
-    // Notify owner that pairing succeeded
+  // Send owner pairing notification separately so a transient notification error
+  // can never roll back or falsely report a completed atomic pairing as failed.
+  try {
     await createNotification({
       ownerId: pairingCode.ownerId,
       vehicleId: pairingCode.vehicleId,
@@ -478,8 +531,8 @@ export async function claimPairingCodeAtomic(params: {
       channel: 'PUSH',
       deliveryStatus: 'LOCAL_DISPLAYED',
     });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+  } catch (notifError) {
+    console.warn('Pairing succeeded, but owner notification failed to log:', notifError);
   }
 }
 
