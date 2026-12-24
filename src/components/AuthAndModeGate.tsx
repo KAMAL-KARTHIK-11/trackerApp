@@ -59,6 +59,10 @@ export const AuthScreen: React.FC<AuthGateProps> = ({ onSignedIn }) => {
         setError(
           'No eligible Google account or credential found on this device. Ensure a Google account is signed in on Android and Firebase SHA-1/SHA-256 + google-services.json are configured.'
         );
+      } else if (lower.includes('auth/network-request-failed')) {
+        setError(
+          'Network error contacting Firebase Authentication (auth/network-request-failed). Check internet connectivity, disable VPN/ad-blockers/Private DNS blocking googleapis.com or firebaseapp.com, and confirm your Firebase API key restrictions allow this app.'
+        );
       } else if (
         lower.includes('default firebaseapp is not initialized') ||
         lower.includes('will_be_overridden')

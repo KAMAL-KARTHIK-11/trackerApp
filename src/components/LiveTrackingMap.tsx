@@ -32,9 +32,12 @@ import {
   getStatusDisplay,
   haversineDistanceKm,
 } from '../lib/geo';
+import {
+  GOOGLE_MAPS_API_KEY,
+  GOOGLE_MAPS_KEY_MISSING_MESSAGE,
+} from '../lib/mapsConfig';
 import type { Destination, Vehicle } from '../types/tracker';
 
-const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 const DEFAULT_CENTER = { lat: 17.385, lng: 78.4867 }; // Hyderabad default viewport only when no vehicle coordinates exist
 
 export interface RouteSummary {
@@ -614,7 +617,7 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
               <p className="text-xs text-slate-600 dark:text-slate-400">
                 {!isOnline
                   ? 'Displaying cached last-known vehicle coordinates. Live road routing and ETA are unavailable offline.'
-                  : 'Google Maps API key is not configured in environment variables.'}
+                  : GOOGLE_MAPS_KEY_MISSING_MESSAGE}
               </p>
             </div>
           </div>

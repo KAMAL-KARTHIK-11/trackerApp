@@ -23,9 +23,9 @@ import {
   type Vehicle,
   type VehicleAlertConfig,
 } from '../../types/tracker';
+import { GOOGLE_MAPS_API_KEY } from '../../lib/mapsConfig';
 import { PlacesSearchBox } from '../LiveTrackingMap';
 
-const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 const PRESET_RADII = [1, 2, 5, 10];
 
 interface DestinationsPanelProps {
@@ -305,7 +305,7 @@ export const DestinationsPanel: React.FC<DestinationsPanelProps> = ({
               Search a real place, tap a point on the Live Map, or enter coordinates manually.
             </p>
 
-            {isOnline && GOOGLE_MAPS_API_KEY && (
+            {isOnline && GOOGLE_MAPS_API_KEY ? (
               <div className="mt-4">
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   Search Place (Google Maps Places)
@@ -321,7 +321,11 @@ export const DestinationsPanel: React.FC<DestinationsPanelProps> = ({
                   />
                 </APIProvider>
               </div>
-            )}
+            ) : isOnline ? (
+              <div className="mt-4 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+                Google Places search is unavailable because <code className="font-mono font-semibold">VITE_GOOGLE_MAPS_API_KEY</code> is not configured. Use manual coordinates or your current GPS position below.
+              </div>
+            ) : null}
 
             <div className="mt-3 flex flex-wrap gap-2">
               <button
