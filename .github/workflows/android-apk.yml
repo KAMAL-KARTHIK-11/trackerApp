@@ -62,12 +62,7 @@ jobs:
           npm run lint
 
       - name: Build Vite production assets & sync Capacitor Android
-        env:
-          VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
         run: |
-          if [ -z "$VITE_GOOGLE_MAPS_API_KEY" ] || [ "$VITE_GOOGLE_MAPS_API_KEY" = "YOUR_GOOGLE_MAPS_API_KEY" ]; then
-            echo "::warning::VITE_GOOGLE_MAPS_API_KEY GitHub Actions secret is not set. The APK will build, but Live Map and Places search will show 'Map Tile Key Unavailable'."
-          fi
           npm run cap:sync
           test -f android/capacitor-cordova-android-plugins/cordova.variables.gradle
 

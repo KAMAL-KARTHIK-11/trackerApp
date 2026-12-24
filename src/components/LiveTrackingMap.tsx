@@ -1,11 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import {
-  AdvancedMarker,
-  APIProvider,
-  Map as GoogleMap,
+  Circle,
+  MapContainer,
+  Marker,
+  Polyline,
+  Popup,
+  TileLayer,
   useMap,
-  useMapsLibrary,
-} from '@vis.gl/react-google-maps';
+  useMapEvents,
+} from 'react-leaflet';
 import {
   Compass,
   Crosshair,
@@ -16,9 +21,7 @@ import {
   MapPin,
   Maximize2,
   Move,
-  Navigation,
   Radio,
-  Route as RouteIcon,
   WifiOff,
   ZoomIn,
   ZoomOut,
@@ -26,318 +29,82 @@ import {
 import {
   computeVehicleStatus,
   formatDistance,
-  formatDuration,
   formatLocationSource,
   formatRelativeTime,
   getStatusDisplay,
   haversineDistanceKm,
 } from '../lib/geo';
-import {
-  GOOGLE_MAPS_API_KEY,
-  GOOGLE_MAPS_KEY_MISSING_MESSAGE,
-} from '../lib/mapsConfig';
 import type { Destination, Vehicle } from '../types/tracker';
+import {
+  createDestinationDivIcon,
+  createOwnerPinDivIcon,
+  createTruckDivIcon,
+  getVehicleColor,
+} from './map/truckMarker';
 
-const DEFAULT_CENTER = { lat: 17.385, lng: 78.4867 }; // Hyderabad default viewport only when no vehicle coordinates exist
+const DEFAULT_CENTER: [number, number] = [17.385, 78.4867]; // Hyderabad default only when no vehicle coordinates exist
 
-export interface RouteSummary {
-  distanceMeters: number;
-  durationMillis: number;
+const OSM_STANDARD_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const OSM_STANDARD_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors';
+
+const OPEN_TOPO_URL = 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png';
+const OPEN_TOPO_ATTRIBUTION =
+  'Map data: &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors, SRTM | Map style: &copy; <a href="https://opentopomap.org" target="_blank" rel="noopener noreferrer">OpenTopoMap</a>';
+
+interface MapEventsHandlerProps {
+  pickDestinationMode: boolean;
+  relocatePinMode: boolean;
+  onPickCoordinate?: (coords: { lat: number; lng: number }) => void;
+  onRelocateOwner?: (coords: { lat: number; lng: number }) => void;
 }
 
-const FLEET_ROUTE_COLORS = [
-  '#059669', // emerald
-  '#2563EB', // blue
-  '#7C3AED', // violet
-  '#D97706', // amber
-  '#DB2777', // pink
-  '#0891B2', // cyan
-];
-
-interface RouteOverlayProps {
-  origin: { lat: number; lng: number } | null;
-  destination: { lat: number; lng: number } | null;
-  visible: boolean;
-  isPrimary?: boolean;
-  strokeColor?: string;
-  onSummary?: (summary: RouteSummary | null, error: string | null) => void;
-}
-
-type ComputeRoutesPromise = ReturnType<typeof google.maps.routes.Route.computeRoutes>;
-
-/**
- * Modern Routes API renderer using useMapsLibrary('routes') and Route.computeRoutes().
- * Strictly avoids legacy DirectionsService and prevents infinite useEffect request loops.
- */
-const RouteOverlay: React.FC<RouteOverlayProps> = ({
-  origin,
-  destination,
-  visible,
-  isPrimary = true,
-  strokeColor = '#0F2557',
-  onSummary,
+const MapEventsHandler: React.FC<MapEventsHandlerProps> = ({
+  pickDestinationMode,
+  relocatePinMode,
+  onPickCoordinate,
+  onRelocateOwner,
 }) => {
-  const map = useMap();
-  const routesLib = useMapsLibrary('routes');
-  const polylinesRef = useRef<google.maps.Polyline[]>([]);
-  const lastFetchedKeyRef = useRef<string | null>(null);
-  const inFlightRef = useRef<{ key: string; promise: ComputeRoutesPromise } | null>(null);
-  const onSummaryRef = useRef(onSummary);
-
-  useEffect(() => {
-    onSummaryRef.current = onSummary;
-  });
-
-  // Round to ~11m precision to avoid unnecessary re-routing on micro GPS jitter
-  const originKey = origin ? `${origin.lat.toFixed(4)},${origin.lng.toFixed(4)}` : '';
-  const destKey = destination ? `${destination.lat.toFixed(4)},${destination.lng.toFixed(4)}` : '';
-  const originLat = origin?.lat ?? null;
-  const originLng = origin?.lng ?? null;
-  const destLat = destination?.lat ?? null;
-  const destLng = destination?.lng ?? null;
-
-  useEffect(() => {
-    if (!visible || !originKey || !destKey || originLat == null || originLng == null || destLat == null || destLng == null) {
-      polylinesRef.current.forEach((p) => p.setMap(null));
-      polylinesRef.current = [];
-      if (!originKey || !destKey) {
-        lastFetchedKeyRef.current = null;
-        inFlightRef.current = null;
-        onSummaryRef.current?.(null, null);
+  useMapEvents({
+    click(ev) {
+      const coords = { lat: ev.latlng.lat, lng: ev.latlng.lng };
+      if (pickDestinationMode && onPickCoordinate) {
+        onPickCoordinate(coords);
+      } else if (relocatePinMode && onRelocateOwner) {
+        onRelocateOwner(coords);
       }
-      return;
-    }
-
-    if (!routesLib || !map) {
-      return;
-    }
-
-    const requestKey = `${originKey}->${destKey}:DRIVING`;
-    if (lastFetchedKeyRef.current === requestKey) {
-      polylinesRef.current.forEach((p) => {
-        p.setOptions({
-          strokeColor: isPrimary ? '#0F2557' : strokeColor,
-          strokeOpacity: isPrimary ? 0.94 : 0.68,
-          strokeWeight: isPrimary ? 5 : 3.5,
-          zIndex: isPrimary ? 30 : 12,
-        });
-        if (p.getMap() !== map) p.setMap(map);
-      });
-      return;
-    }
-
-    let cancelled = false;
-    let activePromise: ComputeRoutesPromise;
-
-    if (inFlightRef.current?.key === requestKey) {
-      activePromise = inFlightRef.current.promise;
-    } else {
-      polylinesRef.current.forEach((p) => p.setMap(null));
-      polylinesRef.current = [];
-      lastFetchedKeyRef.current = null;
-
-      const request: google.maps.routes.ComputeRoutesRequest = {
-        origin: { lat: originLat, lng: originLng },
-        destination: { lat: destLat, lng: destLng },
-        travelMode: 'DRIVING',
-        fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
-      };
-      activePromise = routesLib.Route.computeRoutes(request);
-      inFlightRef.current = { key: requestKey, promise: activePromise };
-    }
-
-    activePromise
-      .then(({ routes }) => {
-        if (cancelled) return;
-        if (inFlightRef.current?.key === requestKey) {
-          inFlightRef.current = null;
-        }
-        lastFetchedKeyRef.current = requestKey;
-
-        if (!routes || routes.length === 0) {
-          onSummaryRef.current?.(null, 'No road route available for these coordinates.');
-          return;
-        }
-
-        const primaryRoute = routes[0];
-        const newPolylines = primaryRoute.createPolylines();
-        newPolylines.forEach((polyline: google.maps.Polyline) => {
-          polyline.setOptions({
-            strokeColor: isPrimary ? '#0F2557' : strokeColor,
-            strokeOpacity: isPrimary ? 0.94 : 0.68,
-            strokeWeight: isPrimary ? 5 : 3.5,
-            zIndex: isPrimary ? 30 : 12,
-          });
-          polyline.setMap(map);
-        });
-        polylinesRef.current = newPolylines;
-
-        onSummaryRef.current?.(
-          {
-            distanceMeters: primaryRoute.distanceMeters ?? 0,
-            durationMillis: primaryRoute.durationMillis ?? 0,
-          },
-          null
-        );
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        if (inFlightRef.current?.key === requestKey) {
-          inFlightRef.current = null;
-        }
-        lastFetchedKeyRef.current = requestKey;
-        const msg = err instanceof Error ? err.message : String(err);
-        if (
-          msg.includes('RESOURCE_EXHAUSTED') ||
-          msg.includes('429') ||
-          msg.includes('OVER_QUERY_LIMIT')
-        ) {
-          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-        }
-        onSummaryRef.current?.(null, 'Road route unavailable');
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    routesLib,
-    map,
-    visible,
-    isPrimary,
-    strokeColor,
-    originKey,
-    destKey,
-    originLat,
-    originLng,
-    destLat,
-    destLng,
-  ]);
-
-  useEffect(() => {
-    return () => {
-      polylinesRef.current.forEach((p) => p.setMap(null));
-      polylinesRef.current = [];
-    };
-  }, []);
-
+    },
+  });
   return null;
 };
 
+interface MapSizeObserverProps {
+  containerRef: React.RefObject<HTMLDivElement | null>;
+}
+
 /**
- * Geofence radius circle rendered imperatively in useRef so no state loops occur.
+ * Ensures Leaflet tiles resize properly when tabs switch or Android WebView viewport changes.
  */
-const GeofenceCircleOverlay: React.FC<{
-  destination: Destination | null;
-}> = ({ destination }) => {
+const MapSizeObserver: React.FC<MapSizeObserverProps> = ({ containerRef }) => {
   const map = useMap();
-  const circleRef = useRef<google.maps.Circle | null>(null);
-
-  const destLat = destination?.lat ?? null;
-  const destLng = destination?.lng ?? null;
-  const radiusM = destination ? destination.alertRadiusKm * 1000 : 0;
 
   useEffect(() => {
-    if (!map || destLat == null || destLng == null || radiusM <= 0) {
-      if (circleRef.current) {
-        circleRef.current.setMap(null);
-        circleRef.current = null;
-      }
-      return;
+    const id = window.setTimeout(() => map.invalidateSize(), 120);
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') {
+      return () => window.clearTimeout(id);
     }
-
-    if (!circleRef.current) {
-      circleRef.current = new google.maps.Circle({
-        map,
-        center: { lat: destLat, lng: destLng },
-        radius: radiusM,
-        fillColor: '#2563EB',
-        fillOpacity: 0.08,
-        strokeColor: '#0F2557',
-        strokeOpacity: 0.45,
-        strokeWeight: 1.5,
-        clickable: false,
-      });
-    } else {
-      circleRef.current.setCenter({ lat: destLat, lng: destLng });
-      circleRef.current.setRadius(radiusM);
-      circleRef.current.setMap(map);
-    }
-  }, [map, destLat, destLng, radiusM]);
-
-  useEffect(() => {
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    observer.observe(el);
     return () => {
-      if (circleRef.current) {
-        circleRef.current.setMap(null);
-        circleRef.current = null;
-      }
+      window.clearTimeout(id);
+      observer.disconnect();
     };
-  }, []);
+  }, [map, containerRef]);
 
   return null;
-};
-
-/**
- * Imperative Places API (New) Autocomplete input mounted cleanly via useRef (CF8 compliant).
- */
-export const PlacesSearchBox: React.FC<{
-  onPlaceSelected: (place: { name: string; address: string; lat: number; lng: number }) => void;
-}> = ({ onPlaceSelected }) => {
-  const placesLib = useMapsLibrary('places');
-  const containerRef = useRef<HTMLDivElement>(null);
-  const callbackRef = useRef(onPlaceSelected);
-
-  useEffect(() => {
-    callbackRef.current = onPlaceSelected;
-  });
-
-  useEffect(() => {
-    if (!placesLib || !containerRef.current) return;
-    const container = containerRef.current;
-    container.innerHTML = '';
-
-    const autocomplete = new placesLib.PlaceAutocompleteElement();
-    autocomplete.style.width = '100%';
-    container.appendChild(autocomplete);
-
-    const handleSelect = (e: Event) => {
-      const event = e as google.maps.places.PlacePredictionSelectEvent;
-      const place = event.placePrediction.toPlace();
-      void place
-        .fetchFields({
-          fields: ['location', 'displayName', 'formattedAddress'],
-        })
-        .then(() => {
-          if (place.location) {
-            callbackRef.current({
-              name: place.displayName || 'Selected Place',
-              address: place.formattedAddress || '',
-              lat: place.location.lat(),
-              lng: place.location.lng(),
-            });
-          }
-        })
-        .catch((err: unknown) => {
-          const msg = err instanceof Error ? err.message : String(err);
-          if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
-            window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-          }
-        });
-    };
-
-    autocomplete.addEventListener('gmp-select', handleSelect);
-    return () => {
-      autocomplete.removeEventListener('gmp-select', handleSelect);
-      container.innerHTML = '';
-    };
-  }, [placesLib]);
-
-  return (
-    <div
-      ref={containerRef}
-      className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white overflow-hidden"
-    />
-  );
 };
 
 interface MapCameraControllerProps {
@@ -372,79 +139,224 @@ const MapCameraController: React.FC<MapCameraControllerProps> = ({
   const ownerLng = ownerPosition?.lng ?? null;
 
   useEffect(() => {
-    if (!map || !followSelected || selLat == null || selLng == null) return;
-    map.panTo({ lat: selLat, lng: selLng });
+    if (!followSelected || selLat == null || selLng == null) return;
+    map.panTo([selLat, selLng], { animate: true, duration: 0.45 });
   }, [map, followSelected, selLat, selLng]);
 
-  // Always jump smoothly to vehicle when user explicitly clicks Vehicle 1, Vehicle 2, etc.
   useEffect(() => {
-    if (!map || focusSelectionSignal === 0) return;
-    if (selLat != null && selLng != null) {
-      map.panTo({ lat: selLat, lng: selLng });
-      const currentZoom = map.getZoom() ?? 13;
-      if (currentZoom < 14) {
-        map.setZoom(15);
-      }
-    }
+    if (focusSelectionSignal === 0 || selLat == null || selLng == null) return;
+    const currentZoom = map.getZoom();
+    map.flyTo([selLat, selLng], currentZoom < 14 ? 15 : currentZoom, {
+      duration: 0.5,
+    });
   }, [map, focusSelectionSignal, selLat, selLng]);
 
   useEffect(() => {
-    if (!map || focusOwnerSignal === 0 || ownerLat == null || ownerLng == null) return;
-    map.panTo({ lat: ownerLat, lng: ownerLng });
-    map.setZoom(15);
+    if (focusOwnerSignal === 0 || ownerLat == null || ownerLng == null) return;
+    map.flyTo([ownerLat, ownerLng], 15, { duration: 0.5 });
   }, [map, focusOwnerSignal, ownerLat, ownerLng]);
 
   useEffect(() => {
-    if (!map || recenterSignal === 0) return;
+    if (recenterSignal === 0) return;
     if (selLat != null && selLng != null) {
-      map.panTo({ lat: selLat, lng: selLng });
-      map.setZoom(15);
+      map.flyTo([selLat, selLng], 15, { duration: 0.5 });
     } else if (activeDestination) {
-      map.panTo({ lat: activeDestination.lat, lng: activeDestination.lng });
-      map.setZoom(14);
+      map.flyTo([activeDestination.lat, activeDestination.lng], 14, { duration: 0.5 });
     } else if (ownerLat != null && ownerLng != null) {
-      map.panTo({ lat: ownerLat, lng: ownerLng });
-      map.setZoom(14);
+      map.flyTo([ownerLat, ownerLng], 14, { duration: 0.5 });
     }
   }, [map, recenterSignal, selLat, selLng, activeDestination, ownerLat, ownerLng]);
 
   useEffect(() => {
-    if (!map || fitAllSignal === 0) return;
-    const bounds = new google.maps.LatLngBounds();
-    let pointsCount = 0;
+    if (fitAllSignal === 0) return;
+    const points: [number, number][] = [];
     vehicles.forEach((v) => {
       if (v.currentLocation) {
-        bounds.extend({ lat: v.currentLocation.lat, lng: v.currentLocation.lng });
-        pointsCount++;
+        points.push([v.currentLocation.lat, v.currentLocation.lng]);
       }
     });
     if (activeDestination) {
-      bounds.extend({ lat: activeDestination.lat, lng: activeDestination.lng });
-      pointsCount++;
+      points.push([activeDestination.lat, activeDestination.lng]);
     }
     if (ownerLat != null && ownerLng != null) {
-      bounds.extend({ lat: ownerLat, lng: ownerLng });
-      pointsCount++;
+      points.push([ownerLat, ownerLng]);
     }
-    if (pointsCount === 1) {
-      const center = bounds.getCenter();
-      map.panTo({ lat: center.lat(), lng: center.lng() });
-      map.setZoom(14);
-    } else if (pointsCount > 1) {
-      map.fitBounds(bounds, 64);
+    if (points.length === 1) {
+      map.flyTo(points[0], 14, { duration: 0.5 });
+    } else if (points.length > 1) {
+      map.fitBounds(L.latLngBounds(points), { padding: [56, 56], maxZoom: 16 });
     }
   }, [map, fitAllSignal, vehicles, activeDestination, ownerLat, ownerLng]);
 
   useEffect(() => {
-    if (!map || zoomDeltaSignal.seq === 0) return;
-    const current = map.getZoom() ?? 13;
-    map.setZoom(Math.max(3, Math.min(20, current + zoomDeltaSignal.delta)));
+    if (zoomDeltaSignal.seq === 0) return;
+    const nextZoom = Math.max(3, Math.min(19, map.getZoom() + zoomDeltaSignal.delta));
+    map.setZoom(nextZoom);
   }, [map, zoomDeltaSignal]);
 
   return null;
 };
 
-interface LiveTrackingMapProps {
+interface VehicleTruckMarkerProps {
+  vehicle: Vehicle;
+  color: string;
+  isSelected: boolean;
+  onSelect: (vehicleId: string) => void;
+  onOpenDestinations?: () => void;
+  activeDestination: Destination | null;
+}
+
+/**
+ * Updates position and rotation smoothly in place via Leaflet marker instance
+ * without remounting the map or reloading tiles.
+ */
+const VehicleTruckMarker: React.FC<VehicleTruckMarkerProps> = ({
+  vehicle,
+  color,
+  isSelected,
+  onSelect,
+  onOpenDestinations,
+  activeDestination,
+}) => {
+  const markerRef = useRef<L.Marker | null>(null);
+  const loc = vehicle.currentLocation;
+  const lat = loc?.lat ?? null;
+  const lng = loc?.lng ?? null;
+  const roundedBearing =
+    loc?.bearing != null && Number.isFinite(loc.bearing)
+      ? Math.round(((loc.bearing % 360) + 360) % 360)
+      : null;
+
+  const status = computeVehicleStatus(vehicle);
+  const statusInfo = getStatusDisplay(status);
+
+  const icon = useMemo(
+    () =>
+      createTruckDivIcon({
+        label: vehicle.displayName,
+        bodyColor: color,
+        tone: statusInfo.tone,
+        bearing: roundedBearing,
+        isSelected,
+      }),
+    [vehicle.displayName, color, statusInfo.tone, roundedBearing, isSelected]
+  );
+
+  // Move existing Leaflet marker cleanly when live GPS coordinates update
+  useEffect(() => {
+    if (markerRef.current && lat != null && lng != null) {
+      markerRef.current.setLatLng([lat, lng]);
+    }
+  }, [lat, lng]);
+
+  if (lat == null || lng == null || !loc) return null;
+
+  const distToDestKm = activeDestination
+    ? haversineDistanceKm(lat, lng, activeDestination.lat, activeDestination.lng)
+    : null;
+
+  return (
+    <Marker
+      ref={markerRef}
+      position={[lat, lng]}
+      icon={icon}
+      zIndexOffset={isSelected ? 600 : 200}
+      eventHandlers={{
+        click: () => onSelect(vehicle.id),
+      }}
+    >
+      <Popup minWidth={230} maxWidth={280}>
+        <div className="space-y-2 text-xs text-slate-800">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: color }}
+                />
+                <span className="font-bold text-sm text-slate-900 truncate">
+                  {vehicle.displayName}
+                </span>
+              </div>
+              <div className="mt-0.5 text-[11px] font-mono text-slate-500">
+                Reg: {vehicle.plateOrTag || 'Not set'}
+              </div>
+            </div>
+            <span
+              className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                statusInfo.tone === 'green'
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : statusInfo.tone === 'amber'
+                    ? 'bg-amber-100 text-amber-800'
+                    : statusInfo.tone === 'red'
+                      ? 'bg-red-100 text-red-800'
+                      : 'bg-slate-100 text-slate-700'
+              }`}
+            >
+              {statusInfo.label}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-slate-200 pt-2 text-[11px]">
+            <div>
+              <span className="text-slate-500 block">Driver</span>
+              <span className="font-semibold text-slate-900">
+                {vehicle.driverName || 'No driver paired'}
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-500 block">Battery</span>
+              <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                {vehicle.health?.batteryLevel != null
+                  ? `${Math.round(vehicle.health.batteryLevel)}%${vehicle.health.isCharging ? ' ⚡' : ''}`
+                  : 'Unavailable'}
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-500 block">Speed</span>
+              <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                {loc.speed != null ? `${Math.round(loc.speed)} km/h` : '—'}
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-500 block">Heading</span>
+              <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                {roundedBearing != null ? `${roundedBearing}°` : '—'}
+              </span>
+            </div>
+          </div>
+
+          <div className="border-t border-slate-200 pt-2 text-[11px]">
+            <span className="text-slate-500 block">Last updated location</span>
+            <span className="font-mono text-slate-900 tabular-nums">
+              {lat.toFixed(5)}, {lng.toFixed(5)}
+            </span>
+            <span className="block text-slate-500 mt-0.5">
+              {formatLocationSource(loc.source)} · {formatRelativeTime(loc.timestamp)}
+            </span>
+            {distToDestKm != null && activeDestination && (
+              <span className="block text-[#0F2557] font-semibold mt-1">
+                {formatDistance(distToDestKm)} from {activeDestination.name}
+              </span>
+            )}
+          </div>
+
+          {onOpenDestinations && (
+            <button
+              type="button"
+              onClick={onOpenDestinations}
+              className="w-full mt-1 rounded-lg bg-[#0F2557] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#193a82]"
+            >
+              Manage Destination &amp; Alerts
+            </button>
+          )}
+        </div>
+      </Popup>
+    </Marker>
+  );
+};
+
+export interface LiveTrackingMapProps {
   vehicles: Vehicle[];
   selectedVehicleId: string | null;
   onSelectVehicle: (vehicleId: string) => void;
@@ -475,9 +387,10 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
   onOpenDestinations,
   heightClassName = 'h-[480px] lg:h-[600px]',
 }) => {
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const [followSelected, setFollowSelected] = useState(true);
-  const [showRoute, setShowRoute] = useState(true);
-  const [mapTypeId, setMapTypeId] = useState<'roadmap' | 'hybrid'>('roadmap');
+  const [showDestinationLine, setShowDestinationLine] = useState(true);
+  const [mapStyle, setMapStyle] = useState<'osm' | 'topo'>('osm');
   const [relocatePinMode, setRelocatePinMode] = useState(false);
   const [locatingOwner, setLocatingOwner] = useState(false);
   const [focusSelectionSignal, setFocusSelectionSignal] = useState(0);
@@ -485,46 +398,113 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
   const [fitAllSignal, setFitAllSignal] = useState(0);
   const [recenterSignal, setRecenterSignal] = useState(0);
   const [zoomDeltaSignal, setZoomDeltaSignal] = useState({ seq: 0, delta: 0 });
-  const [routeSummary, setRouteSummary] = useState<RouteSummary | null>(null);
-  const [routeError, setRouteError] = useState<string | null>(null);
+  const [tileErrorCount, setTileErrorCount] = useState(0);
 
   const selectedVehicle = useMemo(
     () => vehicles.find((v) => v.id === selectedVehicleId) ?? vehicles[0] ?? null,
     [vehicles, selectedVehicleId]
   );
 
-  // Target point for selected vehicle: its active destination OR owner's local relocated position
-  const selectedRouteTarget = useMemo(() => {
+  // Consistent color assignment for each registered vehicle (supports 5-7+ trucks distinctly)
+  const vehicleColorMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    vehicles.forEach((v, idx) => {
+      map[v.id] = getVehicleColor(idx);
+    });
+    return map;
+  }, [vehicles]);
+
+  const selectedTarget = useMemo(() => {
     if (activeDestination) {
-      return { lat: activeDestination.lat, lng: activeDestination.lng, label: activeDestination.name };
+      return {
+        lat: activeDestination.lat,
+        lng: activeDestination.lng,
+        label: activeDestination.name,
+      };
     }
     if (ownerPosition) {
-      return { lat: ownerPosition.lat, lng: ownerPosition.lng, label: 'My Position (Owner)' };
+      return {
+        lat: ownerPosition.lat,
+        lng: ownerPosition.lng,
+        label: 'My Position (Owner)',
+      };
     }
     return null;
   }, [activeDestination, ownerPosition]);
 
-  // All connected vehicles (up to 6) with road routes to their destination or owner's local position
-  const multiVehicleRoutes = useMemo(() => {
+  const directDistanceKm = useMemo(() => {
+    if (!selectedVehicle?.currentLocation || !selectedTarget) return null;
+    return haversineDistanceKm(
+      selectedVehicle.currentLocation.lat,
+      selectedVehicle.currentLocation.lng,
+      selectedTarget.lat,
+      selectedTarget.lng
+    );
+  }, [selectedVehicle, selectedTarget]);
+
+  const initialCenter = useMemo<[number, number]>(() => {
+    if (selectedVehicle?.currentLocation) {
+      return [selectedVehicle.currentLocation.lat, selectedVehicle.currentLocation.lng];
+    }
+    const firstWithLoc = vehicles.find((v) => v.currentLocation);
+    if (firstWithLoc?.currentLocation) {
+      return [firstWithLoc.currentLocation.lat, firstWithLoc.currentLocation.lng];
+    }
+    if (activeDestination) {
+      return [activeDestination.lat, activeDestination.lng];
+    }
+    if (ownerPosition) {
+      return [ownerPosition.lat, ownerPosition.lng];
+    }
+    return DEFAULT_CENTER;
+    // Freeze initial mount center so live GPS updates never reset user panning
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const ownerIcon = useMemo(() => createOwnerPinDivIcon(), []);
+  const destinationIcon = useMemo(
+    () =>
+      activeDestination
+        ? createDestinationDivIcon(activeDestination.name, activeDestination.alertRadiusKm)
+        : null,
+    [activeDestination]
+  );
+
+  // Straight-line dashed reference connectors (no external routing API required)
+  const connectorLines = useMemo(() => {
+    if (!showDestinationLine) return [];
     return vehicles
-      .filter((v) => Boolean(v.currentLocation) && v.pairingStatus === 'PAIRED')
-      .slice(0, 6)
-      .map((v, idx) => {
-        const vehDest = activeDestinationsByVehicle?.[v.id] ?? (v.id === selectedVehicle?.id ? activeDestination : null);
-        const target = vehDest
-          ? { lat: vehDest.lat, lng: vehDest.lng }
+      .filter((v) => Boolean(v.currentLocation))
+      .map((v) => {
+        const dest =
+          activeDestinationsByVehicle?.[v.id] ??
+          (v.id === selectedVehicle?.id ? activeDestination : null);
+        const target = dest
+          ? { lat: dest.lat, lng: dest.lng }
           : ownerPosition
             ? { lat: ownerPosition.lat, lng: ownerPosition.lng }
             : null;
+        if (!target || !v.currentLocation) return null;
         return {
-          vehicle: v,
-          target,
+          vehicleId: v.id,
+          color: vehicleColorMap[v.id] || '#0F2557',
           isPrimary: v.id === selectedVehicle?.id,
-          color: FLEET_ROUTE_COLORS[idx % FLEET_ROUTE_COLORS.length],
+          positions: [
+            [v.currentLocation.lat, v.currentLocation.lng],
+            [target.lat, target.lng],
+          ] as [number, number][],
         };
       })
-      .filter((entry): entry is typeof entry & { target: { lat: number; lng: number } } => Boolean(entry.target));
-  }, [vehicles, activeDestinationsByVehicle, activeDestination, ownerPosition, selectedVehicle]);
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+  }, [
+    showDestinationLine,
+    vehicles,
+    activeDestinationsByVehicle,
+    activeDestination,
+    ownerPosition,
+    selectedVehicle,
+    vehicleColorMap,
+  ]);
 
   const handleSelectAndFocusVehicle = (vehicleId: string) => {
     onSelectVehicle(vehicleId);
@@ -551,56 +531,10 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
     );
   };
 
-  const initialCenter = useMemo(() => {
-    if (selectedVehicle?.currentLocation) {
-      return {
-        lat: selectedVehicle.currentLocation.lat,
-        lng: selectedVehicle.currentLocation.lng,
-      };
-    }
-    const firstWithLoc = vehicles.find((v) => v.currentLocation);
-    if (firstWithLoc?.currentLocation) {
-      return {
-        lat: firstWithLoc.currentLocation.lat,
-        lng: firstWithLoc.currentLocation.lng,
-      };
-    }
-    if (activeDestination) {
-      return { lat: activeDestination.lat, lng: activeDestination.lng };
-    }
-    if (ownerPosition) {
-      return ownerPosition;
-    }
-    return DEFAULT_CENTER;
-  }, [selectedVehicle, vehicles, activeDestination, ownerPosition]);
-
-  const directDistanceKm = useMemo(() => {
-    if (!selectedVehicle?.currentLocation || !selectedRouteTarget) return null;
-    return haversineDistanceKm(
-      selectedVehicle.currentLocation.lat,
-      selectedVehicle.currentLocation.lng,
-      selectedRouteTarget.lat,
-      selectedRouteTarget.lng
-    );
-  }, [selectedVehicle, selectedRouteTarget]);
-
   const selectedStatus = selectedVehicle ? computeVehicleStatus(selectedVehicle) : null;
   const selectedStatusInfo = selectedStatus ? getStatusDisplay(selectedStatus) : null;
 
-  const markerBgByTone = (tone: 'green' | 'amber' | 'red' | 'slate') => {
-    switch (tone) {
-      case 'green':
-        return 'bg-emerald-600 border-white text-white';
-      case 'amber':
-        return 'bg-amber-600 border-white text-white';
-      case 'red':
-        return 'bg-red-600 border-white text-white';
-      default:
-        return 'bg-slate-600 border-white text-white';
-    }
-  };
-
-  if (!isOnline || !GOOGLE_MAPS_API_KEY) {
+  if (!isOnline) {
     return (
       <div
         className={`relative w-full ${heightClassName} rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 flex flex-col justify-between p-6 overflow-hidden`}
@@ -612,18 +546,16 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                {!isOnline ? 'Offline Coordinate View' : 'Map Tile Key Unavailable'}
+                Offline Coordinate View
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                {!isOnline
-                  ? 'Displaying cached last-known vehicle coordinates. Live road routing and ETA are unavailable offline.'
-                  : GOOGLE_MAPS_KEY_MISSING_MESSAGE}
+                Displaying cached last-known vehicle coordinates. OpenStreetMap tiles resume automatically once internet reconnects.
               </p>
             </div>
           </div>
         </div>
 
-        <div className="my-auto grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="my-auto grid grid-cols-1 md:grid-cols-2 gap-4 overflow-y-auto py-3">
           {vehicles.length === 0 ? (
             <p className="text-sm text-slate-500 dark:text-slate-400">
               No vehicles with cached coordinates yet.
@@ -643,7 +575,11 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                    <span className="inline-flex items-center gap-2 font-bold text-sm text-slate-900 dark:text-white truncate">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: vehicleColorMap[v.id] || '#0F2557' }}
+                      />
                       {v.displayName}
                     </span>
                     <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">
@@ -666,11 +602,10 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
         </div>
 
         <div className="text-xs text-slate-500 dark:text-slate-400">
-          Offline Haversine distance to active destination:{' '}
+          Direct Haversine distance to active destination:{' '}
           <strong className="font-mono text-slate-900 dark:text-white tabular-nums">
             {formatDistance(directDistanceKm)}
-          </strong>{' '}
-          · ETA unavailable offline
+          </strong>
         </div>
       </div>
     );
@@ -685,6 +620,7 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
             {vehicles.map((v, index) => {
               const st = getStatusDisplay(computeVehicleStatus(v));
               const isSel = v.id === selectedVehicle?.id;
+              const truckColor = vehicleColorMap[v.id] || '#0F2557';
               return (
                 <button
                   key={v.id}
@@ -697,15 +633,9 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
                   }`}
                 >
                   <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      st.tone === 'green'
-                        ? 'bg-emerald-400'
-                        : st.tone === 'amber'
-                          ? 'bg-amber-400'
-                          : st.tone === 'red'
-                            ? 'bg-red-400'
-                            : 'bg-slate-400'
-                    }`}
+                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/70"
+                    style={{ backgroundColor: truckColor }}
+                    title={`${st.label}`}
                   />
                   <span>{v.displayName || `Vehicle ${index + 1}`}</span>
                 </button>
@@ -743,162 +673,170 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
         </div>
       )}
 
-      <div className={`relative w-full ${heightClassName}`}>
-        <APIProvider apiKey={GOOGLE_MAPS_API_KEY} language="en" region="IN">
-          <GoogleMap
-            defaultCenter={initialCenter}
-            defaultZoom={13}
-            mapId="DEMO_MAP_ID"
-            mapTypeId={mapTypeId}
-            gestureHandling="greedy"
-            disableDefaultUI
-            internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-            onClick={(ev) => {
-              if (!ev.detail.latLng) return;
-              const clicked = {
-                lat: ev.detail.latLng.lat,
-                lng: ev.detail.latLng.lng,
-              };
-              if (pickDestinationMode && onMapPickCoordinate) {
-                onMapPickCoordinate(clicked);
-              } else if (relocatePinMode && onRelocateOwnerPosition) {
-                onRelocateOwnerPosition(clicked);
-                setRelocatePinMode(false);
-              }
+      {/* Map Viewport (isolated stacking context so Leaflet panes stay below app modals) */}
+      <div
+        ref={mapContainerRef}
+        className={`relative w-full ${heightClassName} isolate z-0`}
+      >
+        <MapContainer
+          center={initialCenter}
+          zoom={13}
+          minZoom={3}
+          maxZoom={19}
+          zoomControl={false}
+          scrollWheelZoom
+          style={{ width: '100%', height: '100%' }}
+        >
+          <TileLayer
+            key={mapStyle}
+            url={mapStyle === 'osm' ? OSM_STANDARD_URL : OPEN_TOPO_URL}
+            attribution={
+              mapStyle === 'osm' ? OSM_STANDARD_ATTRIBUTION : OPEN_TOPO_ATTRIBUTION
+            }
+            maxZoom={mapStyle === 'osm' ? 19 : 17}
+            keepBuffer={2}
+            eventHandlers={{
+              tileerror: () => setTileErrorCount((c) => c + 1),
+              tileload: () => setTileErrorCount(0),
             }}
-            style={{ width: '100%', height: '100%' }}
-          >
-            <MapCameraController
-              vehicles={vehicles}
-              selectedVehicle={selectedVehicle}
-              activeDestination={activeDestination}
-              ownerPosition={ownerPosition}
-              followSelected={followSelected}
-              focusSelectionSignal={focusSelectionSignal}
-              focusOwnerSignal={focusOwnerSignal}
-              fitAllSignal={fitAllSignal}
-              recenterSignal={recenterSignal}
-              zoomDeltaSignal={zoomDeltaSignal}
+          />
+
+          <MapSizeObserver containerRef={mapContainerRef} />
+
+          <MapEventsHandler
+            pickDestinationMode={pickDestinationMode}
+            relocatePinMode={relocatePinMode}
+            onPickCoordinate={onMapPickCoordinate}
+            onRelocateOwner={(coords) => {
+              onRelocateOwnerPosition?.(coords);
+              setRelocatePinMode(false);
+            }}
+          />
+
+          <MapCameraController
+            vehicles={vehicles}
+            selectedVehicle={selectedVehicle}
+            activeDestination={activeDestination}
+            ownerPosition={ownerPosition}
+            followSelected={followSelected}
+            focusSelectionSignal={focusSelectionSignal}
+            focusOwnerSignal={focusOwnerSignal}
+            fitAllSignal={fitAllSignal}
+            recenterSignal={recenterSignal}
+            zoomDeltaSignal={zoomDeltaSignal}
+          />
+
+          {/* Dashed Direct Distance Connector Lines (pure GPS coordinates, no routing API) */}
+          {connectorLines.map((line) => (
+            <Polyline
+              key={`line-${line.vehicleId}`}
+              positions={line.positions}
+              pathOptions={{
+                color: line.isPrimary ? '#0F2557' : line.color,
+                weight: line.isPrimary ? 3 : 2,
+                opacity: line.isPrimary ? 0.78 : 0.48,
+                dashArray: '8 8',
+              }}
             />
+          ))}
 
-            {/* Multi-vehicle Rapido-style road route paths for ALL connected vehicles */}
-            {multiVehicleRoutes.map(({ vehicle, target, isPrimary, color }) =>
-              vehicle.currentLocation ? (
-                <RouteOverlay
-                  key={`route-${vehicle.id}`}
-                  origin={{
-                    lat: vehicle.currentLocation.lat,
-                    lng: vehicle.currentLocation.lng,
-                  }}
-                  destination={target}
-                  visible={showRoute}
-                  isPrimary={isPrimary}
-                  strokeColor={color}
-                  onSummary={
-                    isPrimary
-                      ? (summary, err) => {
-                          setRouteSummary(summary);
-                          setRouteError(err);
-                        }
-                      : undefined
-                  }
-                />
-              ) : null
-            )}
+          {/* Active Destination Geofence Radius Circle */}
+          {activeDestination && (
+            <Circle
+              center={[activeDestination.lat, activeDestination.lng]}
+              radius={Math.max(100, activeDestination.alertRadiusKm * 1000)}
+              pathOptions={{
+                color: '#0F2557',
+                weight: 2,
+                opacity: 0.7,
+                fillColor: '#0F2557',
+                fillOpacity: 0.08,
+              }}
+            />
+          )}
 
-            <GeofenceCircleOverlay destination={activeDestination} />
+          {/* Custom Rotating Truck SVG Markers for all registered vehicles */}
+          {vehicles.map((v) => (
+            <VehicleTruckMarker
+              key={v.id}
+              vehicle={v}
+              color={vehicleColorMap[v.id] || '#0F2557'}
+              isSelected={v.id === selectedVehicle?.id}
+              onSelect={handleSelectAndFocusVehicle}
+              onOpenDestinations={onOpenDestinations}
+              activeDestination={
+                activeDestinationsByVehicle?.[v.id] ??
+                (v.id === selectedVehicle?.id ? activeDestination : null)
+              }
+            />
+          ))}
 
-            {/* Vehicle Markers */}
-            {vehicles.map((v) => {
-              if (!v.currentLocation) return null;
-              const st = computeVehicleStatus(v);
-              const info = getStatusDisplay(st);
-              const isSelected = v.id === selectedVehicle?.id;
-              return (
-                <AdvancedMarker
-                  key={v.id}
-                  position={{ lat: v.currentLocation.lat, lng: v.currentLocation.lng }}
-                  title={`${v.displayName} — ${info.label}`}
-                  zIndex={isSelected ? 50 : 20}
-                  onClick={() => handleSelectAndFocusVehicle(v.id)}
-                >
-                  <div className="flex flex-col items-center cursor-pointer select-none">
-                    <div
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shadow-md border whitespace-nowrap mb-1 ${
-                        isSelected
-                          ? 'bg-[#0F2557] text-white border-white'
-                          : 'bg-white text-slate-900 border-slate-200'
-                      }`}
-                    >
-                      {v.displayName}
-                    </div>
-                    <div
-                      className={`w-9 h-9 rounded-full border-2 shadow-lg flex items-center justify-center transition-transform ${
-                        isSelected ? 'scale-110' : 'scale-95'
-                      } ${markerBgByTone(info.tone)}`}
-                      style={{
-                        transform:
-                          v.currentLocation.bearing != null
-                            ? `rotate(${Math.round(v.currentLocation.bearing)}deg)`
-                            : undefined,
-                      }}
-                    >
-                      <Navigation className="w-4 h-4 fill-current" />
-                    </div>
+          {/* Owner's Local Relocatable Pin (Strictly Private to Owner) */}
+          {ownerPosition && (
+            <Marker
+              position={[ownerPosition.lat, ownerPosition.lng]}
+              icon={ownerIcon}
+              zIndexOffset={450}
+            >
+              <Popup>
+                <div className="text-xs text-slate-800">
+                  <div className="font-bold text-slate-900">My Position (Owner Only)</div>
+                  <div className="mt-0.5 font-mono text-[11px] text-slate-600 tabular-nums">
+                    {ownerPosition.lat.toFixed(5)}, {ownerPosition.lng.toFixed(5)}
                   </div>
-                </AdvancedMarker>
-              );
-            })}
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Stored locally and never shared with drivers.
+                  </p>
+                </div>
+              </Popup>
+            </Marker>
+          )}
 
-            {/* Owner's Local Relocatable Position Marker (Strictly Private to Owner) */}
-            {ownerPosition && (
-              <AdvancedMarker
-                position={ownerPosition}
-                title="My Position (Owner Only — Never shared with drivers)"
-                zIndex={45}
-              >
-                <div className="flex flex-col items-center select-none">
-                  <div className="px-2 py-0.5 rounded-lg bg-blue-600 text-white text-[10px] font-bold shadow-md border border-white whitespace-nowrap mb-1">
-                    My Position
+          {/* Active Destination Marker */}
+          {activeDestination && destinationIcon && (
+            <Marker
+              position={[activeDestination.lat, activeDestination.lng]}
+              icon={destinationIcon}
+              zIndexOffset={400}
+            >
+              <Popup>
+                <div className="text-xs text-slate-800">
+                  <div className="font-bold text-slate-900">{activeDestination.name}</div>
+                  {activeDestination.address && (
+                    <div className="text-[11px] text-slate-600 mt-0.5">
+                      {activeDestination.address}
+                    </div>
+                  )}
+                  <div className="mt-1 font-mono text-[11px] text-slate-600 tabular-nums">
+                    {activeDestination.lat.toFixed(5)}, {activeDestination.lng.toFixed(5)}
                   </div>
-                  <div className="w-6 h-6 rounded-full bg-blue-600 border-2 border-white shadow-lg flex items-center justify-center">
-                    <span className="w-2 h-2 rounded-full bg-white" />
+                  <div className="mt-1 text-[11px] font-semibold text-[#0F2557]">
+                    Alert radius: {activeDestination.alertRadiusKm} km
                   </div>
                 </div>
-              </AdvancedMarker>
-            )}
+              </Popup>
+            </Marker>
+          )}
+        </MapContainer>
 
-            {/* Active Destination Marker */}
-            {activeDestination && (
-              <AdvancedMarker
-                position={{ lat: activeDestination.lat, lng: activeDestination.lng }}
-                title={`Destination: ${activeDestination.name}`}
-                zIndex={40}
-              >
-                <div className="flex flex-col items-center select-none">
-                  <div className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold shadow-md border border-white whitespace-nowrap mb-1">
-                    {activeDestination.name} ({activeDestination.alertRadiusKm} km)
-                  </div>
-                  <div className="w-8 h-8 rounded-full bg-[#0F2557] border-2 border-white text-white shadow-lg flex items-center justify-center">
-                    <MapPin className="w-4 h-4" />
-                  </div>
-                </div>
-              </AdvancedMarker>
-            )}
-          </GoogleMap>
-        </APIProvider>
+        {/* Subtle tile-load warning if OpenStreetMap tile server is unreachable */}
+        {tileErrorCount >= 4 && (
+          <div className="absolute bottom-8 left-3 right-16 z-[500] rounded-xl bg-amber-50/95 border border-amber-200 px-3 py-2 text-[11px] text-amber-900 shadow-sm">
+            Map tiles are taking longer to load. Live vehicle GPS positions and proximity alerts continue working normally.
+          </div>
+        )}
 
         {/* Pick / Relocate on Map Banner */}
         {(pickDestinationMode || relocatePinMode) && (
-          <div className="absolute top-3 left-3 right-16 z-20 rounded-xl bg-[#0F2557] text-white px-4 py-2.5 text-xs font-medium shadow-lg">
+          <div className="absolute top-3 left-3 right-16 z-[500] rounded-xl bg-[#0F2557] text-white px-4 py-2.5 text-xs font-medium shadow-lg">
             {pickDestinationMode
               ? 'Tap anywhere on the map to set the destination coordinates.'
               : 'Tap anywhere on the map to relocate your Owner position pin (private to you — never shared with drivers).'}
           </div>
         )}
 
-        {/* Right Floating Rapido-Style Controls */}
-        <div className="absolute top-3 right-3 z-20 flex flex-col gap-1.5">
+        {/* Right Floating Map Controls */}
+        <div className="absolute top-3 right-3 z-[500] flex flex-col gap-1.5">
           <button
             type="button"
             onClick={() => setZoomDeltaSignal((s) => ({ seq: s.seq + 1, delta: 1 }))}
@@ -950,11 +888,11 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setMapTypeId((m) => (m === 'roadmap' ? 'hybrid' : 'roadmap'))}
-            title={mapTypeId === 'roadmap' ? 'Switch to Satellite view' : 'Switch to Map view'}
-            aria-label="Toggle map or satellite view"
+            onClick={() => setMapStyle((m) => (m === 'osm' ? 'topo' : 'osm'))}
+            title={mapStyle === 'osm' ? 'Switch to OpenTopoMap view' : 'Switch to OpenStreetMap view'}
+            aria-label="Toggle map style"
             className={`w-10 h-10 rounded-xl border shadow-sm flex items-center justify-center transition-colors ${
-              mapTypeId === 'hybrid'
+              mapStyle === 'topo'
                 ? 'bg-[#0F2557] border-[#0F2557] text-white'
                 : 'bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
             }`}
@@ -963,29 +901,40 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setShowRoute((r) => !r)}
-            title={showRoute ? 'Hide route line' : 'Show route line'}
-            aria-label="Toggle route line"
+            onClick={() => setShowDestinationLine((r) => !r)}
+            title={showDestinationLine ? 'Hide distance line' : 'Show distance line'}
+            aria-label="Toggle distance line"
             className={`w-10 h-10 rounded-xl border shadow-sm flex items-center justify-center transition-colors ${
-              showRoute
+              showDestinationLine
                 ? 'bg-[#0F2557] border-[#0F2557] text-white'
                 : 'bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
             }`}
           >
-            {showRoute ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+            {showDestinationLine ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
           </button>
         </div>
       </div>
 
-      {/* Rapido-Style Bottom Vehicle Telemetry Drawer */}
+      {/* Bottom Vehicle Telemetry Drawer */}
       {selectedVehicle && selectedStatusInfo && (
         <div className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="min-w-0">
               <div className="flex items-center gap-2.5 flex-wrap">
+                <span
+                  className="w-3 h-3 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: vehicleColorMap[selectedVehicle.id] || '#0F2557',
+                  }}
+                />
                 <h3 className="text-base font-bold text-slate-900 dark:text-white truncate">
                   {selectedVehicle.displayName}
                 </h3>
+                {selectedVehicle.plateOrTag && (
+                  <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                    {selectedVehicle.plateOrTag}
+                  </span>
+                )}
                 <span
                   className={`text-xs font-semibold ${
                     selectedStatusInfo.tone === 'green'
@@ -1034,35 +983,32 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
           <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-5 gap-4">
             <div>
               <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                Route Target
+                Destination
               </div>
               <div className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-white truncate">
-                {selectedRouteTarget ? selectedRouteTarget.label : 'Not set'}
+                {selectedTarget ? selectedTarget.label : 'Not set'}
               </div>
             </div>
             <div>
               <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                Distance Remaining
+                Direct Distance
               </div>
               <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-white tabular-nums">
-                {routeSummary
-                  ? formatDistance(routeSummary.distanceMeters / 1000)
-                  : formatDistance(directDistanceKm)}
+                {formatDistance(directDistanceKm)}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                {routeSummary ? 'Road route' : directDistanceKm != null ? 'Direct Haversine' : '—'}
+                {directDistanceKm != null ? 'Haversine GPS distance' : '—'}
               </div>
             </div>
             <div>
-              <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                <RouteIcon className="w-3 h-3" />
-                Estimated Arrival
+              <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Alert Radius
               </div>
               <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-white tabular-nums">
-                {routeSummary ? formatDuration(routeSummary.durationMillis / 1000) : 'ETA unavailable'}
+                {activeDestination ? `${activeDestination.alertRadiusKm} km` : 'Not set'}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {routeSummary ? 'Estimate via Routes API' : routeError || 'Needs live fix & destination'}
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                {activeDestination ? 'Auto-alert active' : 'Set destination for alerts'}
               </div>
             </div>
             <div>
@@ -1090,7 +1036,9 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
                   : 'Unavailable'}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                {selectedVehicle.health?.isCharging ? 'Charging' : selectedVehicle.health?.internetStatus || 'Status unknown'}
+                {selectedVehicle.health?.isCharging
+                  ? 'Charging'
+                  : selectedVehicle.health?.internetStatus || 'Status unknown'}
               </div>
             </div>
           </div>

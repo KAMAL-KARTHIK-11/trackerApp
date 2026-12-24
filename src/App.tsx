@@ -16,7 +16,6 @@ export default function App() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [mode, setMode] = useState<OperatingMode | null>(null);
   const [darkMode, setDarkMode] = useState<boolean>(getOwnerDarkMode);
-  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
   const [initialPairCode, setInitialPairCode] = useState('');
   const isOnline = useOnlineStatus();
 
@@ -31,13 +30,6 @@ export default function App() {
     if (urlMode === 'driver') {
       setMode('DRIVER');
     }
-  }, []);
-
-  // Listen to Google Maps Platform Demo Key quota event (Section 8 Case A)
-  useEffect(() => {
-    const onQuota = () => setMapsQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', onQuota);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
   }, []);
 
   // Sync Tailwind v4 `.dark` class on <html>
@@ -117,23 +109,6 @@ export default function App() {
     });
   };
 
-  const quotaBanner = mapsQuotaExceeded ? (
-    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-      <span>
-        Google Maps Platform quota reached. If you are the app owner, visit{' '}
-        <a
-          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline font-semibold text-amber-950 hover:text-amber-800"
-        >
-          maps developer site
-        </a>{' '}
-        for instructions to update your account.
-      </span>
-    </div>
-  ) : null;
-
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#0F2557] text-white flex flex-col items-center justify-center p-6">
@@ -144,56 +119,42 @@ export default function App() {
   }
 
   if (!user) {
-    return (
-      <>
-        {quotaBanner}
-        <AuthScreen />
-      </>
-    );
+    return <AuthScreen />;
   }
 
   if (!mode) {
     return (
-      <>
-        {quotaBanner}
-        <ModeSelectionScreen
-          user={user}
-          phone={profile?.phone || ''}
-          onSelectMode={handleSelectMode}
-          onSignOut={() => void handleSignOut()}
-        />
-      </>
+      <ModeSelectionScreen
+        user={user}
+        phone={profile?.phone || ''}
+        onSelectMode={handleSelectMode}
+        onSignOut={() => void handleSignOut()}
+      />
     );
   }
 
   if (mode === 'DRIVER') {
     return (
-      <>
-        {quotaBanner}
-        <DriverWorkspace
-          user={user}
-          profile={profile}
-          isOnline={isOnline}
-          initialPairCode={initialPairCode}
-          onSwitchToOwnerMode={() => void handleSwitchMode('OWNER')}
-          onSignOut={() => void handleSignOut()}
-        />
-      </>
+      <DriverWorkspace
+        user={user}
+        profile={profile}
+        isOnline={isOnline}
+        initialPairCode={initialPairCode}
+        onSwitchToOwnerMode={() => void handleSwitchMode('OWNER')}
+        onSignOut={() => void handleSignOut()}
+      />
     );
   }
 
   return (
-    <>
-      {quotaBanner}
-      <OwnerWorkspace
-        user={user}
-        profile={profile}
-        isOnline={isOnline}
-        darkMode={darkMode}
-        onToggleDarkMode={toggleDarkMode}
-        onSwitchToDriverMode={() => void handleSwitchMode('DRIVER')}
-        onSignOut={() => void handleSignOut()}
-      />
-    </>
+    <OwnerWorkspace
+      user={user}
+      profile={profile}
+      isOnline={isOnline}
+      darkMode={darkMode}
+      onToggleDarkMode={toggleDarkMode}
+      onSwitchToDriverMode={() => void handleSwitchMode('DRIVER')}
+      onSignOut={() => void handleSignOut()}
+    />
   );
 }

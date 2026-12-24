@@ -56,3 +56,26 @@
     color: #0f172a !important;
   }
 }
+
+/* OpenStreetMap / Leaflet custom marker wrappers */
+.svt-truck-marker-wrap,
+.svt-destination-marker-wrap,
+.svt-owner-marker-wrap {
+  background: transparent !important;
+  border: none !important;
+}
+
+.leaflet-marker-icon.svt-truck-marker-wrap {
+  transition: transform 0.35s linear;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 0.875rem;
+}
+
+.leaflet-control-attribution {
+  font-size: 10px !important;
+  background: rgba(255, 255, 255, 0.85) !important;
+  backdrop-filter: blur(4px);
+}
+
