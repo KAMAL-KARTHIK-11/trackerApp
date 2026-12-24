@@ -11,6 +11,10 @@ const config: CapacitorConfig = {
     allowMixedContent: false,
   },
   plugins: {
+    SystemBars: {
+      insetsHandling: 'css',
+      initialViewportFitValueHint: 'cover',
+    },
     LocalNotifications: {
       iconColor: '#0F2557',
     },

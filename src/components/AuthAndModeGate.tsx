@@ -79,17 +79,19 @@ export const AuthScreen: React.FC<AuthGateProps> = ({ onSignedIn }) => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col">
-      <header className="w-full max-w-6xl mx-auto px-6 py-5 flex items-center justify-between gap-8">
-        <div className="text-lg font-extrabold tracking-tight text-[#0F2557] dark:text-white whitespace-nowrap shrink-0">
-          NotePad
-        </div>
-        <div className="flex items-center gap-3 shrink-0">
-          <PWAInstallButton compact />
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 flex flex-col pb-safe">
+      <header className="w-full pt-safe px-safe">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-4">
+          <div className="text-lg font-extrabold tracking-tight text-[#0F2557] dark:text-white whitespace-nowrap shrink-0">
+            NotePad
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <PWAInstallButton compact />
+          </div>
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-6 py-8 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
         <div className="lg:col-span-7 space-y-6">
           <p className="text-xs font-semibold tracking-wide text-[#0F2557] dark:text-blue-400">
             Multi-Vehicle Live Tracking · Offline SMS Fallback · One-Way Privacy
@@ -202,21 +204,23 @@ export const ModeSelectionScreen: React.FC<ModeSelectionProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col">
-      <header className="w-full max-w-5xl mx-auto px-6 py-5 flex items-center justify-between gap-6 border-b border-slate-200 dark:border-slate-800">
-        <div className="text-lg font-extrabold tracking-tight text-[#0F2557] dark:text-white whitespace-nowrap shrink-0">
-          NotePad
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 flex flex-col pb-safe">
+      <header className="w-full pt-safe px-safe border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95">
+        <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-6">
+          <div className="text-lg font-extrabold tracking-tight text-[#0F2557] dark:text-white whitespace-nowrap shrink-0">
+            NotePad
+          </div>
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="min-h-[36px] text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap"
+          >
+            Sign out
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onSignOut}
-          className="text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap"
-        >
-          Sign out
-        </button>
       </header>
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-6 py-10">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
         <div className="max-w-2xl">
           <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
             Signed in as {user.displayName || user.email} · {user.email}

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { AuthScreen, ModeSelectionScreen } from './components/AuthAndModeGate';
 import { DriverWorkspace } from './components/driver/DriverWorkspace';
 import { OwnerWorkspace } from './components/owner/OwnerWorkspace';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { auth, testFirestoreConnection } from './lib/firebase';
 import { getUserProfile, upsertUserProfile } from './lib/firestoreService';
-import { signOutNativeFirebase } from './lib/nativeBridge';
+import { isNativePlatform, signOutNativeFirebase } from './lib/nativeBridge';
 import { getOwnerDarkMode, saveOwnerDarkMode } from './lib/offlineStore';
 import type { OperatingMode, UserProfile } from './types/tracker';
 
@@ -32,15 +33,23 @@ export default function App() {
     }
   }, []);
 
-  // Sync Tailwind v4 `.dark` class on <html>
+  // Sync Tailwind v4 `.dark` class on <html> and keep native Android system bar icons readable
   useEffect(() => {
     const root = document.documentElement;
+    const useDarkChrome = !authReady || (darkMode && mode !== 'DRIVER');
     if (darkMode && mode !== 'DRIVER') {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
     }
-  }, [darkMode, mode]);
+    if (isNativePlatform()) {
+      void SystemBars.setStyle({
+        style: useDarkChrome ? SystemBarsStyle.Dark : SystemBarsStyle.Light,
+      }).catch(() => {
+        // Ignore if SystemBars plugin is unavailable on older platform shells
+      });
+    }
+  }, [authReady, darkMode, mode]);
 
   // Verify Firestore connection on boot + subscribe to Auth state
   useEffect(() => {
@@ -111,7 +120,7 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#0F2557] text-white flex flex-col items-center justify-center p-6">
+      <div className="min-h-dvh bg-[#0F2557] text-white flex flex-col items-center justify-center p-safe">
         <div className="text-2xl font-extrabold tracking-tight">NotePad</div>
         <p className="mt-2 text-xs text-blue-200">Initializing secure tracking session...</p>
       </div>

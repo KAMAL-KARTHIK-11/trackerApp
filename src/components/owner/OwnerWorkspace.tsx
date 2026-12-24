@@ -711,9 +711,9 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
       {/* Desktop Sidebar (260px) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-[#0F2557] text-white no-print">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-[#0F2557] text-white pt-safe pb-safe no-print">
         <div className="px-6 py-5 border-b border-white/10">
           <div className="text-base font-extrabold tracking-tight whitespace-nowrap">
             NotePad
@@ -778,41 +778,59 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0 pb-20 lg:pb-8">
-        {/* Top Bar Contract (Single Row, Clean) */}
-        <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 no-print">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="lg:hidden text-sm font-extrabold text-[#0F2557] dark:text-white whitespace-nowrap shrink-0">
-              NotePad
-            </span>
-            <span className="hidden lg:inline text-sm font-bold text-slate-900 dark:text-white truncate">
-              {navItems.find((n) => n.id === activeTab)?.label}
-              {selectedVehicle && ['map', 'destinations', 'health', 'users'].includes(activeTab)
-                ? ` / ${selectedVehicle.displayName}`
-                : ''}
-            </span>
-          </div>
+      <div className="flex-1 lg:pl-64 flex flex-col min-w-0 pb-[calc(4.75rem+var(--app-safe-bottom))] lg:pb-8">
+        {/* Top Bar Contract (Single Row, Clean, Below Android Status Bar) */}
+        <header className="sticky top-0 z-30 pt-safe px-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 no-print">
+          <div className="h-14 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="lg:hidden text-sm font-extrabold text-[#0F2557] dark:text-white whitespace-nowrap shrink-0">
+                NotePad
+              </span>
+              <span className="hidden lg:inline text-sm font-bold text-slate-900 dark:text-white truncate">
+                {navItems.find((n) => n.id === activeTab)?.label}
+                {selectedVehicle && ['map', 'destinations', 'health', 'users'].includes(activeTab)
+                  ? ` / ${selectedVehicle.displayName}`
+                  : ''}
+              </span>
+            </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setSmsImportOpen(true)}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
-            >
-              <MessageSquareText className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Import SMS</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingVehicle(null);
-                setVehicleFormOpen(true);
-              }}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#0F2557] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#193a82] whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Vehicle
-            </button>
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveTab('notifications')}
+                aria-label="Open notifications"
+                title="Notifications"
+                className="relative min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                <Bell className="w-4 h-4" />
+                {stats.unreadAlerts > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white font-mono text-[10px] font-bold flex items-center justify-center leading-none shadow-xs">
+                    {stats.unreadAlerts > 9 ? '9+' : stats.unreadAlerts}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSmsImportOpen(true)}
+                aria-label="Import SMS"
+                title="Import SMS"
+                className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+              >
+                <MessageSquareText className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Import SMS</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingVehicle(null);
+                  setVehicleFormOpen(true);
+                }}
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#0F2557] px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#193a82] whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Vehicle</span>
+              </button>
+            </div>
           </div>
         </header>
 
@@ -826,12 +844,12 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
 
         {/* Toast Feedback */}
         {toast && (
-          <div className="fixed bottom-20 lg:bottom-6 right-4 z-40 max-w-sm rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-4 py-3 text-xs font-semibold shadow-lg no-print">
+          <div className="fixed bottom-[calc(4.75rem+var(--app-safe-bottom))] lg:bottom-6 right-4 left-4 sm:left-auto z-40 sm:max-w-sm rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-4 py-3 text-xs font-semibold shadow-lg no-print">
             {toast}
           </div>
         )}
 
-        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 sm:space-y-6">
           {/* Vehicle Selector Strip for Vehicle-Specific Tabs */}
           {vehicles.length > 0 &&
             ['destinations', 'health', 'users'].includes(activeTab) && (
@@ -1350,7 +1368,7 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
                     isOnline={isOnline}
                     onConnectAndTrack={(v) => void handleConnectAndTrack(v)}
                     onOpenDestinations={() => setActiveTab('destinations')}
-                    heightClassName="h-[420px]"
+                    heightClassName="h-[380px] sm:h-[420px]"
                   />
                 </div>
               )}
@@ -1382,7 +1400,7 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
               }}
               onConnectAndTrack={(v) => void handleConnectAndTrack(v)}
               onOpenDestinations={() => setActiveTab('destinations')}
-              heightClassName="h-[520px] lg:h-[640px]"
+              heightClassName="h-[calc(100dvh-250px-var(--app-safe-top)-var(--app-safe-bottom))] min-h-[380px] max-h-[660px] lg:h-[600px] lg:max-h-none"
             />
           )}
 
@@ -1723,7 +1741,7 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
                       <strong>Consent-First Tracking:</strong> Drivers can pause, stop, or revoke location sharing at any time. One-tap Connect &amp; Track never bypasses device permissions, powered-off phones, or driver revocation.
                     </li>
                     <li>
-                      <strong>PWA vs Native Android OS Boundaries:</strong> This Progressive Web App installs onto Android &amp; iOS phones with real GPS, Firestore sync, Google Maps Routes/Places, local offline buffering, and compliant <code className="font-mono">sms:</code> fallback. Unattended locked-screen background GPS services and automatic background SMS inbox reading require a native Android Foreground Service APK and server-side carrier SMS gateway credentials (e.g., Twilio/MSG91), which are never simulated or faked here.
+                      <strong>PWA vs Native Android OS Boundaries:</strong> This application installs onto Android &amp; iOS phones with real GPS, Firestore sync, OpenStreetMap / Leaflet live maps, local offline buffering, and compliant <code className="font-mono">sms:</code> fallback. Unattended locked-screen background GPS services and automatic background SMS inbox reading require a native Android Foreground Service APK and server-side carrier SMS gateway credentials (e.g., Twilio/MSG91), which are never simulated or faked here.
                     </li>
                   </ul>
                   <div className="pt-2 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -1742,45 +1760,47 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom Tab Bar (<= 15% sticky height, 5 ergonomic thumb tabs) */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-5 h-16 pb-safe no-print">
-        {(
-          [
-            { id: 'overview', label: 'Fleet', icon: LayoutDashboard },
-            { id: 'map', label: 'Map', icon: MapIcon },
-            { id: 'destinations', label: 'Stops', icon: MapPin },
-            { id: 'notifications', label: 'Alerts', icon: Bell, badge: stats.unreadAlerts },
-            { id: 'settings', label: 'More', icon: Settings },
-          ] as Array<{
-            id: OwnerTab;
-            label: string;
-            icon: React.ComponentType<{ className?: string }>;
-            badge?: number;
-          }>
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`relative flex flex-col items-center justify-center min-h-[48px] transition-colors ${
-                active
-                  ? 'text-[#0F2557] dark:text-blue-400 font-semibold'
-                  : 'text-slate-500 dark:text-slate-400'
-              }`}
-            >
-              <Icon className="w-5 h-5" />
-              <span className="text-[10px] mt-1">{tab.label}</span>
-              {tab.badge != null && tab.badge > 0 && (
-                <span className="absolute top-1.5 right-3 font-mono text-[10px] font-bold text-red-600 dark:text-red-400">
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
+      {/* Mobile Fixed Bottom Tab Bar (64px interactive area strictly ABOVE Android system nav bar) */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe px-safe no-print">
+        <div className="grid grid-cols-5 h-16">
+          {(
+            [
+              { id: 'overview', label: 'Fleet', icon: LayoutDashboard },
+              { id: 'map', label: 'Map', icon: MapIcon },
+              { id: 'destinations', label: 'Stops', icon: MapPin },
+              { id: 'notifications', label: 'Alerts', icon: Bell, badge: stats.unreadAlerts },
+              { id: 'settings', label: 'More', icon: Settings },
+            ] as Array<{
+              id: OwnerTab;
+              label: string;
+              icon: React.ComponentType<{ className?: string }>;
+              badge?: number;
+            }>
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`relative flex flex-col items-center justify-center min-h-[48px] transition-colors ${
+                  active
+                    ? 'text-[#0F2557] dark:text-blue-400 font-semibold'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="text-[10px] mt-1 leading-none">{tab.label}</span>
+                {tab.badge != null && tab.badge > 0 && (
+                  <span className="absolute top-1.5 right-3 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white font-mono text-[9px] font-bold flex items-center justify-center leading-none">
+                    {tab.badge > 9 ? '9+' : tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
       {/* Modals */}
@@ -1829,7 +1849,7 @@ export const OwnerWorkspace: React.FC<OwnerWorkspaceProps> = ({
       {/* Active Proximity / Arrival / SOS Owner Alert Alarm Modal */}
       {activeAlarm && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4 no-print"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-safe overflow-y-auto no-print"
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="owner-alarm-title"

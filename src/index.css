@@ -5,6 +5,18 @@
   :root {
     --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    /* Combines browser env() safe-area insets with Capacitor SystemBars injected CSS variables
+       so edge-to-edge Android 15/16, older Android WebViews, iOS, and desktop all resolve accurately. */
+    --app-safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+    --app-safe-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
+    --app-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+    --app-safe-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
+  }
+
+  html,
+  body {
+    overflow-x: hidden;
+    overscroll-behavior-y: none;
   }
 
   body {
@@ -41,9 +53,33 @@
   background: rgba(100, 116, 139, 0.55);
 }
 
-/* Safe area padding for mobile bottom bar */
+/* Global safe-area utilities for Android status bar, display cutout, and navigation bar */
+.pt-safe {
+  padding-top: var(--app-safe-top);
+}
+
 .pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-bottom: var(--app-safe-bottom);
+}
+
+.pl-safe {
+  padding-left: var(--app-safe-left);
+}
+
+.pr-safe {
+  padding-right: var(--app-safe-right);
+}
+
+.px-safe {
+  padding-left: var(--app-safe-left);
+  padding-right: var(--app-safe-right);
+}
+
+.p-safe {
+  padding-top: max(1rem, var(--app-safe-top));
+  padding-right: max(1rem, var(--app-safe-right));
+  padding-bottom: max(1rem, var(--app-safe-bottom));
+  padding-left: max(1rem, var(--app-safe-left));
 }
 
 /* Print styling for Trip Reports PDF export */
@@ -74,8 +110,9 @@
 }
 
 .leaflet-control-attribution {
-  font-size: 10px !important;
-  background: rgba(255, 255, 255, 0.85) !important;
+  font-size: 9px !important;
+  line-height: 1.25 !important;
+  background: rgba(255, 255, 255, 0.88) !important;
   backdrop-filter: blur(4px);
+  max-width: calc(100% - 64px);
 }
-

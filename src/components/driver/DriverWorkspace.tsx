@@ -866,40 +866,42 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
       : null;
 
   return (
-    <div className={`min-h-screen flex flex-col transition-colors ${theme.pageBg} ${theme.fontClass}`}>
-      {/* Driver Top App Bar */}
+    <div className={`min-h-dvh flex flex-col transition-colors ${theme.pageBg} ${theme.fontClass}`}>
+      {/* Driver Top App Bar (Below Android Status Bar) */}
       <header
-        className={`sticky top-0 z-30 h-14 px-4 sm:px-6 border-b flex items-center justify-between gap-4 backdrop-blur-md ${theme.cardBg}`}
+        className={`sticky top-0 z-30 pt-safe px-safe border-b backdrop-blur-md ${theme.cardBg}`}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <LauncherIconPreview iconId={appearance.launcherIcon} size={32} />
-          <div className="min-w-0">
-            <div className={`text-sm font-extrabold truncate ${theme.textPrimary}`}>
-              {appearance.launcherName || 'NotePad'}
-            </div>
-            <div className={`text-[10px] truncate ${theme.textMuted}`}>
-              NotePad · Driver Mode
+        <div className="h-14 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <LauncherIconPreview iconId={appearance.launcherIcon} size={32} />
+            <div className="min-w-0">
+              <div className={`text-sm font-extrabold truncate ${theme.textPrimary}`}>
+                {appearance.launcherName || 'NotePad'}
+              </div>
+              <div className={`text-[10px] truncate ${theme.textMuted}`}>
+                NotePad · Driver Mode
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <PWAInstallButton compact />
-          <button
-            type="button"
-            onClick={onSwitchToOwnerMode}
-            className={`min-h-[36px] rounded-xl border px-3 py-1 text-xs font-semibold whitespace-nowrap ${theme.cardBg} ${theme.textPrimary}`}
-          >
-            Owner Mode
-          </button>
-          <button
-            type="button"
-            onClick={onSignOut}
-            className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl border ${theme.cardBg} ${theme.textMuted}`}
-            aria-label="Sign out"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <PWAInstallButton compact />
+            <button
+              type="button"
+              onClick={onSwitchToOwnerMode}
+              className={`min-h-[36px] rounded-xl border px-2.5 sm:px-3 py-1 text-xs font-semibold whitespace-nowrap ${theme.cardBg} ${theme.textPrimary}`}
+            >
+              Owner Mode
+            </button>
+            <button
+              type="button"
+              onClick={onSignOut}
+              className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl border ${theme.cardBg} ${theme.textMuted}`}
+              aria-label="Sign out"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -921,12 +923,12 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
       )}
 
       {toast && (
-        <div className="fixed bottom-20 right-4 z-40 max-w-sm rounded-xl bg-slate-900 text-white px-4 py-3 text-xs font-semibold shadow-lg">
+        <div className="fixed bottom-[calc(1.25rem+var(--app-safe-bottom))] right-4 left-4 sm:left-auto z-40 sm:max-w-sm rounded-xl bg-slate-900 text-white px-4 py-3 text-xs font-semibold shadow-lg">
           {toast}
         </div>
       )}
 
-      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 space-y-6 pb-24">
+      <main className="flex-1 w-full max-w-4xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6 pb-[calc(2.5rem+var(--app-safe-bottom))]">
         {/* Driver Sub-Navigation */}
         <div className="flex items-center gap-2 overflow-x-auto">
           {(

@@ -143,20 +143,38 @@ export function createDestinationDivIcon(label: string, radiusKm: number): L.Div
 
 export function createOwnerPinDivIcon(): L.DivIcon {
   const html = `
-    <div style="display:flex;flex-direction:column;align-items:center;user-select:none;">
-      <div style="margin-bottom:2px;padding:1px 7px;border-radius:7px;background:#2563EB;color:#FFFFFF;border:1px solid #FFFFFF;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(15,23,42,0.25);">
-        My Position
+    <div style="display:flex;flex-direction:column;align-items:center;user-select:none;pointer-events:auto;">
+      <div style="margin-bottom:2px;padding:1px 6px;border-radius:9999px;background:#1D4ED8;color:#FFFFFF;border:1.5px solid #FFFFFF;font-size:9.5px;font-weight:800;letter-spacing:0.04em;line-height:1.25;white-space:nowrap;box-shadow:0 2px 6px rgba(15,23,42,0.28);">
+        ME
       </div>
-      <div style="width:20px;height:20px;border-radius:9999px;background:#2563EB;border:2.5px solid #FFFFFF;box-shadow:0 0 0 4px rgba(37,99,235,0.25), 0 3px 8px rgba(15,23,42,0.28);display:flex;align-items:center;justify-content:center;">
-        <span style="width:6px;height:6px;border-radius:9999px;background:#FFFFFF;display:block;"></span>
+      <div style="width:18px;height:18px;border-radius:9999px;background:#2563EB;border:3px solid #FFFFFF;box-shadow:0 0 0 4px rgba(59,130,246,0.3), 0 2px 8px rgba(15,23,42,0.32);"></div>
+    </div>
+  `;
+  return L.divIcon({
+    className: 'svt-owner-marker-wrap',
+    html,
+    iconSize: [56, 44],
+    iconAnchor: [28, 33],
+    popupAnchor: [0, -28],
+  });
+}
+
+export function createOwnerManualPinDivIcon(): L.DivIcon {
+  const html = `
+    <div style="display:flex;flex-direction:column;align-items:center;user-select:none;pointer-events:auto;">
+      <div style="margin-bottom:2px;padding:1px 6px;border-radius:7px;background:#475569;color:#FFFFFF;border:1px solid #FFFFFF;font-size:9.5px;font-weight:700;line-height:1.25;white-space:nowrap;box-shadow:0 2px 6px rgba(15,23,42,0.25);">
+        Owner Pin
+      </div>
+      <div style="width:16px;height:16px;border-radius:9999px;background:#475569;border:2px solid #FFFFFF;box-shadow:0 2px 6px rgba(15,23,42,0.3);display:flex;align-items:center;justify-content:center;">
+        <span style="width:4px;height:4px;border-radius:9999px;background:#FFFFFF;display:block;"></span>
       </div>
     </div>
   `;
   return L.divIcon({
     className: 'svt-owner-marker-wrap',
     html,
-    iconSize: [96, 46],
-    iconAnchor: [48, 34],
-    popupAnchor: [0, -28],
+    iconSize: [80, 42],
+    iconAnchor: [40, 32],
+    popupAnchor: [0, -26],
   });
 }

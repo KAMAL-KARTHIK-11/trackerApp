@@ -12,20 +12,24 @@ import {
   useMapEvents,
 } from 'react-leaflet';
 import {
+  AlertCircle,
   Compass,
   Crosshair,
   Eye,
   EyeOff,
   Layers,
+  Loader2,
   LocateFixed,
   MapPin,
   Maximize2,
   Move,
   Radio,
   WifiOff,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { useOwnerCurrentLocation, type OwnerGpsLocation } from '../hooks/useOwnerCurrentLocation';
 import {
   computeVehicleStatus,
   formatDistance,
@@ -37,12 +41,13 @@ import {
 import type { Destination, Vehicle } from '../types/tracker';
 import {
   createDestinationDivIcon,
+  createOwnerManualPinDivIcon,
   createOwnerPinDivIcon,
   createTruckDivIcon,
   getVehicleColor,
 } from './map/truckMarker';
 
-const DEFAULT_CENTER: [number, number] = [17.385, 78.4867]; // Hyderabad default only when no vehicle coordinates exist
+const DEFAULT_CENTER: [number, number] = [17.385, 78.4867]; // Neutral fallback only when no GPS or vehicle fix exists yet
 
 const OSM_STANDARD_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const OSM_STANDARD_ATTRIBUTION =
@@ -83,24 +88,43 @@ interface MapSizeObserverProps {
 }
 
 /**
- * Ensures Leaflet tiles resize properly when tabs switch or Android WebView viewport changes.
+ * Ensures Leaflet tiles redraw cleanly on tab switch, container resize,
+ * Android WebView viewport changes, and device orientation rotation.
  */
 const MapSizeObserver: React.FC<MapSizeObserverProps> = ({ containerRef }) => {
   const map = useMap();
 
   useEffect(() => {
-    const id = window.setTimeout(() => map.invalidateSize(), 120);
+    const invalidate = () => {
+      map.invalidateSize({ animate: false });
+    };
+
+    const initialTimer = window.setTimeout(invalidate, 120);
+    const secondTimer = window.setTimeout(invalidate, 350);
+
+    let rotationTimer: number | null = null;
+    const handleViewportChange = () => {
+      if (rotationTimer !== null) window.clearTimeout(rotationTimer);
+      rotationTimer = window.setTimeout(invalidate, 220);
+    };
+
+    window.addEventListener('resize', handleViewportChange);
+    window.addEventListener('orientationchange', handleViewportChange);
+
     const el = containerRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') {
-      return () => window.clearTimeout(id);
+    const observer =
+      el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(invalidate) : null;
+    if (el && observer) {
+      observer.observe(el);
     }
-    const observer = new ResizeObserver(() => {
-      map.invalidateSize();
-    });
-    observer.observe(el);
+
     return () => {
-      window.clearTimeout(id);
-      observer.disconnect();
+      window.clearTimeout(initialTimer);
+      window.clearTimeout(secondTimer);
+      if (rotationTimer !== null) window.clearTimeout(rotationTimer);
+      window.removeEventListener('resize', handleViewportChange);
+      window.removeEventListener('orientationchange', handleViewportChange);
+      observer?.disconnect();
     };
   }, [map, containerRef]);
 
@@ -111,12 +135,13 @@ interface MapCameraControllerProps {
   vehicles: Vehicle[];
   selectedVehicle: Vehicle | null;
   activeDestination: Destination | null;
-  ownerPosition: { lat: number; lng: number } | null;
+  ownerGpsLocation: OwnerGpsLocation | null;
+  manualOwnerPin: { lat: number; lng: number } | null;
   followSelected: boolean;
   focusSelectionSignal: number;
   fitAllSignal: number;
-  recenterSignal: number;
-  focusOwnerSignal: number;
+  recenterOwnerSignal: number;
+  focusOwnerSignal: { seq: number; lat: number; lng: number };
   zoomDeltaSignal: { seq: number; delta: number };
 }
 
@@ -124,19 +149,20 @@ const MapCameraController: React.FC<MapCameraControllerProps> = ({
   vehicles,
   selectedVehicle,
   activeDestination,
-  ownerPosition,
+  ownerGpsLocation,
+  manualOwnerPin,
   followSelected,
   focusSelectionSignal,
   fitAllSignal,
-  recenterSignal,
+  recenterOwnerSignal,
   focusOwnerSignal,
   zoomDeltaSignal,
 }) => {
   const map = useMap();
   const selLat = selectedVehicle?.currentLocation?.lat ?? null;
   const selLng = selectedVehicle?.currentLocation?.lng ?? null;
-  const ownerLat = ownerPosition?.lat ?? null;
-  const ownerLng = ownerPosition?.lng ?? null;
+  const ownerLat = ownerGpsLocation?.lat ?? null;
+  const ownerLng = ownerGpsLocation?.lng ?? null;
 
   useEffect(() => {
     if (!followSelected || selLat == null || selLng == null) return;
@@ -152,20 +178,16 @@ const MapCameraController: React.FC<MapCameraControllerProps> = ({
   }, [map, focusSelectionSignal, selLat, selLng]);
 
   useEffect(() => {
-    if (focusOwnerSignal === 0 || ownerLat == null || ownerLng == null) return;
-    map.flyTo([ownerLat, ownerLng], 15, { duration: 0.5 });
-  }, [map, focusOwnerSignal, ownerLat, ownerLng]);
+    if (focusOwnerSignal.seq === 0) return;
+    map.flyTo([focusOwnerSignal.lat, focusOwnerSignal.lng], 15, { duration: 0.5 });
+  }, [map, focusOwnerSignal]);
 
   useEffect(() => {
-    if (recenterSignal === 0) return;
-    if (selLat != null && selLng != null) {
-      map.flyTo([selLat, selLng], 15, { duration: 0.5 });
-    } else if (activeDestination) {
-      map.flyTo([activeDestination.lat, activeDestination.lng], 14, { duration: 0.5 });
-    } else if (ownerLat != null && ownerLng != null) {
-      map.flyTo([ownerLat, ownerLng], 14, { duration: 0.5 });
+    if (recenterOwnerSignal === 0) return;
+    if (ownerLat != null && ownerLng != null) {
+      map.flyTo([ownerLat, ownerLng], 15, { duration: 0.5 });
     }
-  }, [map, recenterSignal, selLat, selLng, activeDestination, ownerLat, ownerLng]);
+  }, [map, recenterOwnerSignal, ownerLat, ownerLng]);
 
   useEffect(() => {
     if (fitAllSignal === 0) return;
@@ -181,12 +203,15 @@ const MapCameraController: React.FC<MapCameraControllerProps> = ({
     if (ownerLat != null && ownerLng != null) {
       points.push([ownerLat, ownerLng]);
     }
+    if (manualOwnerPin) {
+      points.push([manualOwnerPin.lat, manualOwnerPin.lng]);
+    }
     if (points.length === 1) {
       map.flyTo(points[0], 14, { duration: 0.5 });
     } else if (points.length > 1) {
-      map.fitBounds(L.latLngBounds(points), { padding: [56, 56], maxZoom: 16 });
+      map.fitBounds(L.latLngBounds(points), { padding: [52, 52], maxZoom: 16 });
     }
-  }, [map, fitAllSignal, vehicles, activeDestination, ownerLat, ownerLng]);
+  }, [map, fitAllSignal, vehicles, activeDestination, ownerLat, ownerLng, manualOwnerPin]);
 
   useEffect(() => {
     if (zoomDeltaSignal.seq === 0) return;
@@ -362,6 +387,7 @@ export interface LiveTrackingMapProps {
   onSelectVehicle: (vehicleId: string) => void;
   activeDestination: Destination | null;
   activeDestinationsByVehicle?: Record<string, Destination | null>;
+  /** Optional manual reference pin set by tapping "Relocate Pin" on the map (distinct from live ME GPS). */
   ownerPosition?: { lat: number; lng: number } | null;
   onRelocateOwnerPosition?: (coords: { lat: number; lng: number }) => void;
   isOnline: boolean;
@@ -370,6 +396,8 @@ export interface LiveTrackingMapProps {
   onConnectAndTrack?: (vehicle: Vehicle) => void;
   onOpenDestinations?: () => void;
   heightClassName?: string;
+  /** When true, automatically watches the Owner's device GPS while this map is visible. */
+  enableOwnerGps?: boolean;
 }
 
 export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
@@ -385,18 +413,32 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
   onMapPickCoordinate,
   onConnectAndTrack,
   onOpenDestinations,
-  heightClassName = 'h-[480px] lg:h-[600px]',
+  heightClassName = 'h-[52dvh] min-h-[380px] sm:h-[520px] lg:h-[600px]',
+  enableOwnerGps = true,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const [followSelected, setFollowSelected] = useState(true);
+  const ownerMarkerRef = useRef<L.Marker | null>(null);
+  const hasAutoCenteredOnOwnerRef = useRef(false);
+  const userSelectedVehicleRef = useRef(false);
+
+  // Live Owner device GPS — strictly private and independent from destinations & driver records
+  const {
+    location: ownerGpsLocation,
+    loading: ownerGpsLoading,
+    error: ownerGpsError,
+    refresh: refreshOwnerGps,
+    clearError: clearOwnerGpsError,
+  } = useOwnerCurrentLocation({ enabled: enableOwnerGps && isOnline });
+
+  // Start with followSelected off so opening the map centers cleanly on Owner's live GPS
+  const [followSelected, setFollowSelected] = useState(false);
   const [showDestinationLine, setShowDestinationLine] = useState(true);
   const [mapStyle, setMapStyle] = useState<'osm' | 'topo'>('osm');
   const [relocatePinMode, setRelocatePinMode] = useState(false);
-  const [locatingOwner, setLocatingOwner] = useState(false);
   const [focusSelectionSignal, setFocusSelectionSignal] = useState(0);
-  const [focusOwnerSignal, setFocusOwnerSignal] = useState(0);
+  const [focusOwnerSignal, setFocusOwnerSignal] = useState({ seq: 0, lat: 0, lng: 0 });
   const [fitAllSignal, setFitAllSignal] = useState(0);
-  const [recenterSignal, setRecenterSignal] = useState(0);
+  const [recenterOwnerSignal, setRecenterOwnerSignal] = useState(0);
   const [zoomDeltaSignal, setZoomDeltaSignal] = useState({ seq: 0, delta: 0 });
   const [tileErrorCount, setTileErrorCount] = useState(0);
 
@@ -405,7 +447,32 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
     [vehicles, selectedVehicleId]
   );
 
-  // Consistent color assignment for each registered vehicle (supports 5-7+ trucks distinctly)
+  // Move owner ME marker smoothly when live phone GPS updates
+  useEffect(() => {
+    if (ownerMarkerRef.current && ownerGpsLocation) {
+      ownerMarkerRef.current.setLatLng([ownerGpsLocation.lat, ownerGpsLocation.lng]);
+    }
+  }, [ownerGpsLocation]);
+
+  // Center map automatically on the Owner's first valid GPS fix (unless user tapped a vehicle first)
+  useEffect(() => {
+    if (
+      !ownerGpsLocation ||
+      hasAutoCenteredOnOwnerRef.current ||
+      userSelectedVehicleRef.current ||
+      pickDestinationMode
+    ) {
+      return;
+    }
+    hasAutoCenteredOnOwnerRef.current = true;
+    setFocusOwnerSignal((prev) => ({
+      seq: prev.seq + 1,
+      lat: ownerGpsLocation.lat,
+      lng: ownerGpsLocation.lng,
+    }));
+  }, [ownerGpsLocation, pickDestinationMode]);
+
+  // Consistent color assignment for each registered vehicle (supports 8+ trucks distinctly)
   const vehicleColorMap = useMemo(() => {
     const map: Record<string, string> = {};
     vehicles.forEach((v, idx) => {
@@ -413,6 +480,10 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
     });
     return map;
   }, [vehicles]);
+
+  const ownerReferenceCoords = ownerGpsLocation
+    ? { lat: ownerGpsLocation.lat, lng: ownerGpsLocation.lng }
+    : ownerPosition;
 
   const selectedTarget = useMemo(() => {
     if (activeDestination) {
@@ -422,15 +493,15 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
         label: activeDestination.name,
       };
     }
-    if (ownerPosition) {
+    if (ownerReferenceCoords) {
       return {
-        lat: ownerPosition.lat,
-        lng: ownerPosition.lng,
-        label: 'My Position (Owner)',
+        lat: ownerReferenceCoords.lat,
+        lng: ownerReferenceCoords.lng,
+        label: ownerGpsLocation ? 'My Live Location (ME)' : 'Owner Pin',
       };
     }
     return null;
-  }, [activeDestination, ownerPosition]);
+  }, [activeDestination, ownerReferenceCoords, ownerGpsLocation]);
 
   const directDistanceKm = useMemo(() => {
     if (!selectedVehicle?.currentLocation || !selectedTarget) return null;
@@ -443,6 +514,9 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
   }, [selectedVehicle, selectedTarget]);
 
   const initialCenter = useMemo<[number, number]>(() => {
+    if (ownerGpsLocation) {
+      return [ownerGpsLocation.lat, ownerGpsLocation.lng];
+    }
     if (selectedVehicle?.currentLocation) {
       return [selectedVehicle.currentLocation.lat, selectedVehicle.currentLocation.lng];
     }
@@ -461,7 +535,8 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const ownerIcon = useMemo(() => createOwnerPinDivIcon(), []);
+  const ownerGpsIcon = useMemo(() => createOwnerPinDivIcon(), []);
+  const ownerManualPinIcon = useMemo(() => createOwnerManualPinDivIcon(), []);
   const destinationIcon = useMemo(
     () =>
       activeDestination
@@ -470,7 +545,7 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
     [activeDestination]
   );
 
-  // Straight-line dashed reference connectors (no external routing API required)
+  // Straight-line dashed reference connectors (pure GPS coordinates, no routing API)
   const connectorLines = useMemo(() => {
     if (!showDestinationLine) return [];
     return vehicles
@@ -481,8 +556,8 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
           (v.id === selectedVehicle?.id ? activeDestination : null);
         const target = dest
           ? { lat: dest.lat, lng: dest.lng }
-          : ownerPosition
-            ? { lat: ownerPosition.lat, lng: ownerPosition.lng }
+          : ownerReferenceCoords
+            ? { lat: ownerReferenceCoords.lat, lng: ownerReferenceCoords.lng }
             : null;
         if (!target || !v.currentLocation) return null;
         return {
@@ -501,47 +576,66 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
     vehicles,
     activeDestinationsByVehicle,
     activeDestination,
-    ownerPosition,
+    ownerReferenceCoords,
     selectedVehicle,
     vehicleColorMap,
   ]);
 
   const handleSelectAndFocusVehicle = (vehicleId: string) => {
+    userSelectedVehicleRef.current = true;
     onSelectVehicle(vehicleId);
     setFocusSelectionSignal((s) => s + 1);
   };
 
-  const handleUseMyGpsPosition = () => {
-    if (!navigator.geolocation || !onRelocateOwnerPosition) return;
-    setLocatingOwner(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        onRelocateOwnerPosition({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-        });
-        setLocatingOwner(false);
-        setRelocatePinMode(false);
-        setFocusOwnerSignal((s) => s + 1);
-      },
-      () => {
-        setLocatingOwner(false);
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+  const handleMyLocationClick = async () => {
+    setRelocatePinMode(false);
+    setFollowSelected(false);
+    const fresh = await refreshOwnerGps();
+    if (fresh) {
+      hasAutoCenteredOnOwnerRef.current = true;
+      setFocusOwnerSignal((prev) => ({
+        seq: prev.seq + 1,
+        lat: fresh.lat,
+        lng: fresh.lng,
+      }));
+    }
+  };
+
+  const handleRecenterOwnerClick = async () => {
+    setRelocatePinMode(false);
+    setFollowSelected(false);
+    if (ownerGpsLocation) {
+      setRecenterOwnerSignal((s) => s + 1);
+      return;
+    }
+    const fresh = await refreshOwnerGps();
+    if (fresh) {
+      hasAutoCenteredOnOwnerRef.current = true;
+      setFocusOwnerSignal((prev) => ({
+        seq: prev.seq + 1,
+        lat: fresh.lat,
+        lng: fresh.lng,
+      }));
+    }
   };
 
   const selectedStatus = selectedVehicle ? computeVehicleStatus(selectedVehicle) : null;
   const selectedStatusInfo = selectedStatus ? getStatusDisplay(selectedStatus) : null;
 
+  const mapControlBtnBase =
+    'w-9 h-9 sm:w-10 sm:h-10 rounded-xl border shadow-sm flex items-center justify-center transition-colors shrink-0';
+  const mapControlBtnDefault =
+    'bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800';
+  const mapControlBtnActive = 'bg-[#0F2557] border-[#0F2557] text-white';
+
   if (!isOnline) {
     return (
       <div
-        className={`relative w-full ${heightClassName} rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 flex flex-col justify-between p-6 overflow-hidden`}
+        className={`relative w-full ${heightClassName} rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 flex flex-col justify-between p-4 sm:p-6 overflow-hidden`}
       >
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 flex items-center justify-center">
+            <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
               <WifiOff className="w-5 h-5" />
             </div>
             <div>
@@ -555,7 +649,7 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
           </div>
         </div>
 
-        <div className="my-auto grid grid-cols-1 md:grid-cols-2 gap-4 overflow-y-auto py-3">
+        <div className="my-auto grid grid-cols-1 md:grid-cols-2 gap-3 overflow-y-auto py-3">
           {vehicles.length === 0 ? (
             <p className="text-sm text-slate-500 dark:text-slate-400">
               No vehicles with cached coordinates yet.
@@ -612,71 +706,67 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
   }
 
   return (
-    <div className="relative w-full rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-100 dark:bg-slate-900">
-      {/* Quick Vehicle Switcher Bar (Vehicle 1, Vehicle 2, ...) + Relocate My Position */}
-      {vehicles.length > 0 && (
-        <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 py-2.5 flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-1.5 overflow-x-auto min-w-0">
-            {vehicles.map((v, index) => {
-              const st = getStatusDisplay(computeVehicleStatus(v));
-              const isSel = v.id === selectedVehicle?.id;
-              const truckColor = vehicleColorMap[v.id] || '#0F2557';
-              return (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => handleSelectAndFocusVehicle(v.id)}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-2 ${
-                    isSel
-                      ? 'bg-[#0F2557] text-white shadow-sm'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/70"
-                    style={{ backgroundColor: truckColor }}
-                    title={`${st.label}`}
-                  />
-                  <span>{v.displayName || `Vehicle ${index + 1}`}</span>
-                </button>
-              );
-            })}
+    <div className="relative w-full rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-100 dark:bg-slate-900 shadow-xs">
+      {/* Compact Vehicle Switcher & Owner Actions Bar */}
+      {(vehicles.length > 0 || onRelocateOwnerPosition) && (
+        <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 py-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto min-w-0 flex-1 py-0.5">
+            {vehicles.length === 0 ? (
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                No vehicles registered yet
+              </span>
+            ) : (
+              vehicles.map((v, index) => {
+                const st = getStatusDisplay(computeVehicleStatus(v));
+                const isSel = v.id === selectedVehicle?.id;
+                const truckColor = vehicleColorMap[v.id] || '#0F2557';
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => handleSelectAndFocusVehicle(v.id)}
+                    className={`min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                      isSel
+                        ? 'bg-[#0F2557] text-white shadow-sm'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/70"
+                      style={{ backgroundColor: truckColor }}
+                      title={st.label}
+                    />
+                    <span>{v.displayName || `Vehicle ${index + 1}`}</span>
+                  </button>
+                );
+              })
+            )}
           </div>
 
           {onRelocateOwnerPosition && (
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={handleUseMyGpsPosition}
-                disabled={locatingOwner}
-                title="Locate my current position on map (private to Owner)"
-                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
-              >
-                <LocateFixed className="w-3.5 h-3.5 text-[#0F2557] dark:text-blue-400" />
-                {locatingOwner ? 'Locating...' : 'My Position'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setRelocatePinMode((m) => !m)}
-                title="Tap anywhere on map to relocate your private Owner pin"
-                className={`min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                  relocatePinMode
-                    ? 'bg-blue-600 text-white'
-                    : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-                }`}
-              >
-                <Move className="w-3.5 h-3.5" />
-                {relocatePinMode ? 'Tap Map Now' : 'Relocate Me'}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setRelocatePinMode((m) => !m)}
+              title="Tap map to place a separate private Owner reference pin"
+              className={`min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                relocatePinMode
+                  ? 'bg-blue-600 text-white'
+                  : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Move className="w-3.5 h-3.5" />
+              <span className="hidden xs:inline sm:inline">
+                {relocatePinMode ? 'Tap Map' : 'Relocate Pin'}
+              </span>
+            </button>
           )}
         </div>
       )}
 
-      {/* Map Viewport (isolated stacking context so Leaflet panes stay below app modals) */}
+      {/* Map Viewport (isolated stacking context so Leaflet panes stay below app chrome & modals) */}
       <div
         ref={mapContainerRef}
-        className={`relative w-full ${heightClassName} isolate z-0`}
+        className={`relative w-full ${heightClassName} isolate z-0 overflow-hidden`}
       >
         <MapContainer
           center={initialCenter}
@@ -717,12 +807,13 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
             vehicles={vehicles}
             selectedVehicle={selectedVehicle}
             activeDestination={activeDestination}
-            ownerPosition={ownerPosition}
+            ownerGpsLocation={ownerGpsLocation}
+            manualOwnerPin={ownerPosition}
             followSelected={followSelected}
             focusSelectionSignal={focusSelectionSignal}
             focusOwnerSignal={focusOwnerSignal}
             fitAllSignal={fitAllSignal}
-            recenterSignal={recenterSignal}
+            recenterOwnerSignal={recenterOwnerSignal}
             zoomDeltaSignal={zoomDeltaSignal}
           />
 
@@ -740,7 +831,7 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
             />
           ))}
 
-          {/* Active Destination Geofence Radius Circle */}
+          {/* B. Saved Destination Geofence Radius Circle (independent of Owner GPS) */}
           {activeDestination && (
             <Circle
               center={[activeDestination.lat, activeDestination.lng]}
@@ -755,7 +846,22 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
             />
           )}
 
-          {/* Custom Rotating Truck SVG Markers for all registered vehicles */}
+          {/* A. Owner Live GPS Light-Blue Accuracy Circle (strictly private to Owner) */}
+          {ownerGpsLocation && (
+            <Circle
+              center={[ownerGpsLocation.lat, ownerGpsLocation.lng]}
+              radius={Math.max(12, Math.min(2000, ownerGpsLocation.accuracy))}
+              pathOptions={{
+                color: '#3B82F6',
+                weight: 1.5,
+                opacity: 0.65,
+                fillColor: '#60A5FA',
+                fillOpacity: 0.16,
+              }}
+            />
+          )}
+
+          {/* C. Driver Vehicle Custom Rotating Truck SVG Markers */}
           {vehicles.map((v) => (
             <VehicleTruckMarker
               key={v.id}
@@ -771,28 +877,54 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
             />
           ))}
 
-          {/* Owner's Local Relocatable Pin (Strictly Private to Owner) */}
+          {/* Optional Manual Owner Reference Pin (only when user taps Relocate Pin) */}
           {ownerPosition && (
             <Marker
               position={[ownerPosition.lat, ownerPosition.lng]}
-              icon={ownerIcon}
-              zIndexOffset={450}
+              icon={ownerManualPinIcon}
+              zIndexOffset={420}
             >
               <Popup>
                 <div className="text-xs text-slate-800">
-                  <div className="font-bold text-slate-900">My Position (Owner Only)</div>
+                  <div className="font-bold text-slate-900">Owner Reference Pin</div>
                   <div className="mt-0.5 font-mono text-[11px] text-slate-600 tabular-nums">
                     {ownerPosition.lat.toFixed(5)}, {ownerPosition.lng.toFixed(5)}
                   </div>
                   <p className="mt-1 text-[11px] text-slate-500">
-                    Stored locally and never shared with drivers.
+                    Manually placed local pin — separate from your live blue ME GPS location and never shared with drivers.
                   </p>
                 </div>
               </Popup>
             </Marker>
           )}
 
-          {/* Active Destination Marker */}
+          {/* A. Owner Live Current Location Marker (Blue circular GPS dot + ME badge) */}
+          {ownerGpsLocation && (
+            <Marker
+              ref={ownerMarkerRef}
+              position={[ownerGpsLocation.lat, ownerGpsLocation.lng]}
+              icon={ownerGpsIcon}
+              zIndexOffset={550}
+            >
+              <Popup>
+                <div className="text-xs text-slate-800">
+                  <div className="font-bold text-blue-700">ME — Owner Live GPS</div>
+                  <div className="mt-0.5 font-mono text-[11px] text-slate-700 tabular-nums">
+                    {ownerGpsLocation.lat.toFixed(5)}, {ownerGpsLocation.lng.toFixed(5)}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-600">
+                    Accuracy: ±{Math.round(ownerGpsLocation.accuracy)} m ·{' '}
+                    {formatRelativeTime(ownerGpsLocation.timestamp)}
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Live phone GPS only — stored locally and never uploaded or shared with drivers.
+                  </p>
+                </div>
+              </Popup>
+            </Marker>
+          )}
+
+          {/* B. Saved Destination Pin Marker */}
           {activeDestination && destinationIcon && (
             <Marker
               position={[activeDestination.lat, activeDestination.lng]}
@@ -819,30 +951,66 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
           )}
         </MapContainer>
 
+        {/* Top-left Status & Action Banners (strictly inside map viewport, clears right control rail) */}
+        <div className="pointer-events-none absolute top-2.5 left-2.5 right-14 z-[500] flex flex-col items-start gap-1.5">
+          {(pickDestinationMode || relocatePinMode) && (
+            <div className="pointer-events-auto rounded-xl bg-[#0F2557] text-white px-3 py-2 text-[11px] sm:text-xs font-medium shadow-lg leading-snug max-w-sm">
+              {pickDestinationMode
+                ? 'Tap anywhere on the map to set destination coordinates.'
+                : 'Tap anywhere on the map to place a private Owner reference pin.'}
+            </div>
+          )}
+
+          {enableOwnerGps && ownerGpsError && (
+            <div
+              role="alert"
+              className="pointer-events-auto flex items-start gap-2 rounded-xl bg-red-50/95 dark:bg-red-950/95 border border-red-200 dark:border-red-800 px-3 py-2 text-[11px] text-red-800 dark:text-red-200 shadow-md max-w-xs"
+            >
+              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
+              <div className="min-w-0 flex-1">
+                <p className="leading-snug">{ownerGpsError}</p>
+                <button
+                  type="button"
+                  onClick={() => void handleMyLocationClick()}
+                  className="mt-1 font-bold underline hover:opacity-80"
+                >
+                  Retry GPS
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={clearOwnerGpsError}
+                aria-label="Dismiss GPS error"
+                className="p-0.5 rounded hover:bg-red-100 dark:hover:bg-red-900/60"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {enableOwnerGps && ownerGpsLoading && !ownerGpsLocation && !ownerGpsError && (
+            <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 shadow-sm">
+              <Loader2 className="w-3 h-3 animate-spin text-blue-600" />
+              Getting your GPS...
+            </div>
+          )}
+        </div>
+
         {/* Subtle tile-load warning if OpenStreetMap tile server is unreachable */}
         {tileErrorCount >= 4 && (
-          <div className="absolute bottom-8 left-3 right-16 z-[500] rounded-xl bg-amber-50/95 border border-amber-200 px-3 py-2 text-[11px] text-amber-900 shadow-sm">
+          <div className="absolute bottom-7 left-2.5 right-14 z-[500] rounded-xl bg-amber-50/95 border border-amber-200 px-3 py-2 text-[11px] text-amber-900 shadow-sm">
             Map tiles are taking longer to load. Live vehicle GPS positions and proximity alerts continue working normally.
           </div>
         )}
 
-        {/* Pick / Relocate on Map Banner */}
-        {(pickDestinationMode || relocatePinMode) && (
-          <div className="absolute top-3 left-3 right-16 z-[500] rounded-xl bg-[#0F2557] text-white px-4 py-2.5 text-xs font-medium shadow-lg">
-            {pickDestinationMode
-              ? 'Tap anywhere on the map to set the destination coordinates.'
-              : 'Tap anywhere on the map to relocate your Owner position pin (private to you — never shared with drivers).'}
-          </div>
-        )}
-
-        {/* Right Floating Map Controls */}
-        <div className="absolute top-3 right-3 z-[500] flex flex-col gap-1.5">
+        {/* Right Floating Map Controls Rail (compact consistent targets, always inside map bounds) */}
+        <div className="absolute top-2.5 right-2.5 z-[500] flex flex-col gap-1.5">
           <button
             type="button"
             onClick={() => setZoomDeltaSignal((s) => ({ seq: s.seq + 1, delta: 1 }))}
             title="Zoom in"
             aria-label="Zoom in"
-            className="w-10 h-10 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 shadow-sm flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-800"
+            className={`${mapControlBtnBase} ${mapControlBtnDefault}`}
           >
             <ZoomIn className="w-4 h-4" />
           </button>
@@ -851,37 +1019,56 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
             onClick={() => setZoomDeltaSignal((s) => ({ seq: s.seq + 1, delta: -1 }))}
             title="Zoom out"
             aria-label="Zoom out"
-            className="w-10 h-10 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 shadow-sm flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-800"
+            className={`${mapControlBtnBase} ${mapControlBtnDefault}`}
           >
             <ZoomOut className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onClick={() => setRecenterSignal((s) => s + 1)}
-            title="Recenter on selected vehicle"
-            aria-label="Recenter on selected vehicle"
-            className="w-10 h-10 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 shadow-sm flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-800"
+            onClick={() => void handleMyLocationClick()}
+            disabled={ownerGpsLoading}
+            title="My Location — fetch latest phone GPS"
+            aria-label="My Location"
+            className={`${mapControlBtnBase} ${
+              ownerGpsLocation
+                ? 'bg-blue-600 border-blue-600 text-white hover:bg-blue-700'
+                : mapControlBtnDefault
+            } disabled:opacity-75`}
+          >
+            {ownerGpsLoading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <LocateFixed className="w-4 h-4" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleRecenterOwnerClick()}
+            title="Recenter on my current location"
+            aria-label="Recenter on my current location"
+            className={`${mapControlBtnBase} ${mapControlBtnDefault}`}
           >
             <Crosshair className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onClick={() => setFitAllSignal((s) => s + 1)}
-            title="Show all vehicles"
+            onClick={() => {
+              setFollowSelected(false);
+              setFitAllSignal((s) => s + 1);
+            }}
+            title="Show all vehicles & pins"
             aria-label="Show all vehicles"
-            className="w-10 h-10 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 shadow-sm flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-800"
+            className={`${mapControlBtnBase} ${mapControlBtnDefault}`}
           >
             <Maximize2 className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={() => setFollowSelected((f) => !f)}
-            title={followSelected ? 'Following selected vehicle' : 'Follow selected vehicle'}
+            title={followSelected ? 'Stop following selected vehicle' : 'Follow selected vehicle'}
             aria-label="Toggle follow vehicle"
-            className={`w-10 h-10 rounded-xl border shadow-sm flex items-center justify-center transition-colors ${
-              followSelected
-                ? 'bg-[#0F2557] border-[#0F2557] text-white'
-                : 'bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+            className={`${mapControlBtnBase} ${
+              followSelected ? mapControlBtnActive : mapControlBtnDefault
             }`}
           >
             <Compass className="w-4 h-4" />
@@ -891,10 +1078,8 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
             onClick={() => setMapStyle((m) => (m === 'osm' ? 'topo' : 'osm'))}
             title={mapStyle === 'osm' ? 'Switch to OpenTopoMap view' : 'Switch to OpenStreetMap view'}
             aria-label="Toggle map style"
-            className={`w-10 h-10 rounded-xl border shadow-sm flex items-center justify-center transition-colors ${
-              mapStyle === 'topo'
-                ? 'bg-[#0F2557] border-[#0F2557] text-white'
-                : 'bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+            className={`${mapControlBtnBase} ${
+              mapStyle === 'topo' ? mapControlBtnActive : mapControlBtnDefault
             }`}
           >
             <Layers className="w-4 h-4" />
@@ -904,10 +1089,8 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
             onClick={() => setShowDestinationLine((r) => !r)}
             title={showDestinationLine ? 'Hide distance line' : 'Show distance line'}
             aria-label="Toggle distance line"
-            className={`w-10 h-10 rounded-xl border shadow-sm flex items-center justify-center transition-colors ${
-              showDestinationLine
-                ? 'bg-[#0F2557] border-[#0F2557] text-white'
-                : 'bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+            className={`${mapControlBtnBase} ${
+              showDestinationLine ? mapControlBtnActive : mapControlBtnDefault
             }`}
           >
             {showDestinationLine ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
@@ -918,9 +1101,9 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
       {/* Bottom Vehicle Telemetry Drawer */}
       {selectedVehicle && selectedStatusInfo && (
         <div className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
             <div className="min-w-0">
-              <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span
                   className="w-3 h-3 rounded-full shrink-0"
                   style={{
@@ -980,7 +1163,7 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
             </div>
           </div>
 
-          <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-5 gap-4">
+          <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4">
             <div>
               <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                 Destination
